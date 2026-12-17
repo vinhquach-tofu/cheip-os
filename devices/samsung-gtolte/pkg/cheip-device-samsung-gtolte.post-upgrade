@@ -1,4 +1,11 @@
 #!/bin/sh
 rc-update del cheip-firmware default >/dev/null 2>&1 || true
-rc-update add gtolte-firmware default >/dev/null 2>&1 || true
+rm -f /etc/runlevels/default/cheip-firmware
+mkdir -p /etc/runlevels/default
+for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa cheip-shell; do
+	rc-update add "$svc" default >/dev/null 2>&1 || true
+	if [ -x "/etc/init.d/$svc" ] && [ ! -e "/etc/runlevels/default/$svc" ]; then
+		ln -sf "/etc/init.d/$svc" "/etc/runlevels/default/$svc"
+	fi
+done
 exit 0

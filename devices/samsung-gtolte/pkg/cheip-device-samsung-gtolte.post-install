@@ -1,6 +1,16 @@
 #!/bin/sh
 # Disable Lumia-specific cheip-firmware (interferes with QDSP6 adsp remoteproc on non-Lumia QCOM)
 rc-update del cheip-firmware default >/dev/null 2>&1 || true
+rm -f /etc/runlevels/default/cheip-firmware
+
 # Extract proprietary Qualcomm firmware from this tablet's own eMMC partitions on first boot
-rc-update add gtolte-firmware default >/dev/null 2>&1 || true
+# and ensure core OpenRC services are enabled even when rc-update is skipped inside pmbootstrap chroot
+mkdir -p /etc/runlevels/default
+for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa cheip-shell; do
+	rc-update add "$svc" default >/dev/null 2>&1 || true
+	if [ -x "/etc/init.d/$svc" ] && [ ! -e "/etc/runlevels/default/$svc" ]; then
+		ln -sf "/etc/init.d/$svc" "/etc/runlevels/default/$svc"
+	fi
+done
+sed -i "s/^tty1::/#tty1::/" /etc/inittab 2>/dev/null || true
 exit 0

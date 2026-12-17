@@ -263,9 +263,17 @@ jobs:
           rm -f "$RAW_CACHE"
 
           # Convert full pmOS rootfs image to Android sparse for fastboot flash userdata
-          cp -L "$EXP_NORM/$PMDEV.img" "/tmp/cheip-rootfs.raw"
-          img2simg "/tmp/cheip-rootfs.raw" "out/cheip-gtolte-userdata.simg"
-          rm -f "/tmp/cheip-rootfs.raw"
+          # (pmbootstrap already outputs sparse when deviceinfo_flash_sparse="true" — never double-sparse!)
+          cp -L "$EXP_NORM/$PMDEV.img" "/tmp/cheip-rootfs.img"
+          MAGIC=$(od -An -tx1 -N4 "/tmp/cheip-rootfs.img" | tr -d ' \n')
+          if [ "$MAGIC" = "3aff26ed" ]; then
+            echo "Rootfs image is already Android sparse (0xed26ff3a); keeping as-is"
+            mv "/tmp/cheip-rootfs.img" "out/cheip-gtolte-userdata.simg"
+          else
+            echo "Converting raw rootfs image (magic=$MAGIC) to Android sparse"
+            img2simg "/tmp/cheip-rootfs.img" "out/cheip-gtolte-userdata.simg"
+            rm -f "/tmp/cheip-rootfs.img"
+          fi
 
           # 2) Build TEMP-DEBUG boot images (initramfs with debug-shell: boots in RAM over USB with telnet on 172.16.42.1!)
           if pmbootstrap -y initfs hook_add debug-shell; then
