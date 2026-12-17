@@ -1,0 +1,2 @@
+# Run cheip-shell as user cheip instead of root
+cheip_user="cheip"

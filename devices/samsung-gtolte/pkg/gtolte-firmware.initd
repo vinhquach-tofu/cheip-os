@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+description="Extract Qualcomm firmware from SM-T295 eMMC partitions on first boot"
+
+depend() {
+	need localmount
+	before networkmanager bluetooth cheip-shell
+}
+
+start() {
+	ebegin "Checking SM-T295 Qualcomm firmware"
+	/usr/libexec/cheip/gtolte-firmware
+	eend $?
+}

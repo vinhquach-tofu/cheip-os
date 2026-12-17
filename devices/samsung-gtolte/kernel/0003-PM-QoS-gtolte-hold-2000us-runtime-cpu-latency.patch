@@ -1,0 +1,32 @@
+diff --git a/kernel/power/qos.c b/kernel/power/qos.c
+index 1944dbeb0..a3b97f2c1 100644
+--- a/kernel/power/qos.c
++++ b/kernel/power/qos.c
+@@ -21,6 +21,7 @@
+ /*#define DEBUG*/
+ 
+ #include <linux/pm_qos.h>
++#include <linux/of.h>
+ #include <linux/sched.h>
+ #include <linux/spinlock.h>
+ #include <linux/slab.h>
+@@ -792,3 +793,19 @@ int freq_qos_remove_notifier(struct freq_constraints *qos,
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(freq_qos_remove_notifier);
++
++#if defined(CONFIG_CPU_IDLE) && defined(CONFIG_OF)
++static struct pm_qos_request gtolte_cpu_latency_req;
++
++static int __init gtolte_cpu_latency_init(void)
++{
++	if (!of_machine_is_compatible("samsung,gtolte") &&
++	    !of_machine_is_compatible("samsung,gtowifi"))
++		return 0;
++
++	cpu_latency_qos_add_request(&gtolte_cpu_latency_req, 2000);
++	pr_info("gtolte: holding 2000 us runtime CPU latency QoS (s2idle unaffected)\n");
++	return 0;
++}
++arch_initcall(gtolte_cpu_latency_init);
++#endif

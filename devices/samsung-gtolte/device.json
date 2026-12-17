@@ -1,0 +1,29 @@
+{
+  "name": "Samsung Galaxy Tab A 8.0 (2019) LTE",
+  "codename": "samsung-gtolte",
+  "arch": "aarch64",
+  "soc": "Snapdragon 429 (SDM429)",
+  "ram": "2 GB",
+  "pmos_device": "samsung-gtolte",
+  "status": "port",
+  "maintainer": "vinhquach-tofu",
+  "works": [
+    "boot"
+  ],
+  "missing": [
+    "display",
+    "touch",
+    "gpu",
+    "wifi",
+    "bluetooth",
+    "audio",
+    "battery",
+    "charging",
+    "sensors",
+    "modem",
+    "camera",
+    "suspend"
+  ],
+  "install": "fastboot",
+  "notes": "SM-T295 (gtolte, Wingtech P81081), Qualcomm SDM429 (4x Cortex-A53), Adreno 504, 2 GB RAM, 32 GB eMMC, 800x1280 LCD. Initial bring-up based on yarons/linux_msm89x7 7.2.8 + Kerem4838 gtowifi fixes (both JD9367 TXD and ILI9881C LD panels built in) and patched lk2nd-msm8952."
+}

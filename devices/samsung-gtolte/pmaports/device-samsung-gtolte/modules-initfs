@@ -1,0 +1,7 @@
+# Early display and input modules in initramfs
+simpledrm
+msm
+panel_samsung_gtowifi_jd9367_txd
+panel_samsung_gtowifi_ili9881c_ld
+edt_ft5x06
+pwm_bl

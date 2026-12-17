@@ -1,0 +1,145 @@
+# Maintainer: vinhquach-tofu <vinhquach-tofu@users.noreply.github.com>
+_flavor="samsung-gtolte"
+pkgname="linux-$_flavor"
+pkgver=7.2.8
+pkgrel=0
+pkgdesc="Mainline Linux 7.2.8 kernel for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
+arch="aarch64"
+_carch="arm64"
+_commit="bfc65082a3642a2f1448e942e573fea4f51518d9"
+url="https://github.com/yarons/linux_msm89x7"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bash
+	bc
+	bison
+	devicepkg-dev
+	dtc
+	elfutils-dev
+	findutils
+	flex
+	gmp-dev
+	linux-headers
+	mpc1-dev
+	mpfr-dev
+	openssl-dev
+	perl
+	python3
+	xz
+	zstd
+"
+source="
+	linux-msm89x7-$_commit.tar.gz::https://github.com/yarons/linux_msm89x7/archive/$_commit.tar.gz
+	panel-samsung-gtowifi-jd9367-txd.c
+	0001-drm-panel-add-samsung-gtowifi-jd9367-txd.patch
+	0003-PM-QoS-gtolte-hold-2000us-runtime-cpu-latency.patch
+	gtolte-cheip.config
+"
+builddir="$srcdir/linux_msm89x7-$_commit"
+
+prepare() {
+	cp "$srcdir"/panel-samsung-gtowifi-jd9367-txd.c \
+		"$builddir"/drivers/gpu/drm/panel/msm89x7-generated/panel-samsung-gtowifi-jd9367-txd.c
+	default_prepare
+
+	# Generate SM-T295 (gtolte) DTBs for BOTH panel variants (JD9367 TXD and ILI9881C LD)
+	# with lk2nd ramoops@bff80000 and venus_mem enabled.
+	python3 - "$builddir/arch/arm64/boot/dts/qcom" << 'PY'
+import os, re, sys
+
+qcom = sys.argv[1]
+base = open(os.path.join(qcom, "sdm429-samsung-gtowifi.dts"), "r").read()
+
+# Identify as SM-T295 LTE while keeping samsung,gtowifi fallback compatible
+base = base.replace(
+    'model = "Samsung Galaxy Tab A 8.0 (2019)";',
+    'model = "Samsung Galaxy Tab A 8.0 (2019) LTE";',
+    1,
+)
+base = base.replace(
+    'compatible = "samsung,gtowifi", "qcom,sdm429";',
+    'compatible = "samsung,gtolte", "samsung,gtowifi", "qcom,sdm429";',
+    1,
+)
+
+# Match lk2nd ramoops layout (0xbff80000, 32x8KiB dump + 256KiB console)
+ramoops_new = """\t\t/* Match lk2nd ramoops layout (0xbff80000, 32x8KiB dump + 256KiB console) */
+\t\tramoops@bff80000 {
+\t\t\tcompatible = "ramoops";
+\t\t\treg = <0x0 0xbff80000 0x0 0x80000>;
+\t\t\trecord-size = <0x2000>;
+\t\t\tconsole-size = <0x40000>;
+\t\t\tftrace-size = <0x0>;
+\t\t\tpmsg-size = <0x0>;
+\t\t};"""
+base, n_ram = re.subn(
+    r'\s*/\* Same layout as the vendor kernel.*?\n\s*ramoops@92100000\s*\{[^}]*\};',
+    "\n" + ramoops_new,
+    base,
+    count=1,
+    flags=re.S,
+)
+assert n_ram == 1, f"Failed to patch ramoops node (matched {n_ram})"
+
+# Enable venus_mem for HW video decode/encode
+if "&venus_mem" not in base:
+    base = base.replace(
+        "&xo_board {",
+        "&venus_mem {\n\tstatus = \"okay\";\n};\n\n&xo_board {",
+        1,
+    )
+
+# Variant 1: ILI9881C LD (upstream panel compatible)
+assert '"samsung,gtowifi-ili9881c-ld"' in base, "Missing ili9881c panel compatible"
+with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c.dts"), "w") as f:
+    f.write(base)
+
+# Variant 2: JD9367 TXD
+jd = base.replace('"samsung,gtowifi-ili9881c-ld"', '"samsung,gtowifi-jd9367-txd"', 1)
+with open(os.path.join(qcom, "sdm429-samsung-gtolte-jd9367.dts"), "w") as f:
+    f.write(jd)
+
+# Default sdm429-samsung-gtolte.dts (JD9367; workflow repacks both variants too)
+with open(os.path.join(qcom, "sdm429-samsung-gtolte.dts"), "w") as f:
+    f.write(jd)
+
+mk_path = os.path.join(qcom, "Makefile")
+mk = open(mk_path, "r").read()
+add = (
+    "\ndtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte.dtb\n"
+    "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-jd9367.dtb\n"
+    "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-ili9881c.dtb\n"
+)
+if "sdm429-samsung-gtolte.dtb" not in mk:
+    open(mk_path, "w").write(mk + add)
+print("Generated gtolte DTS variants successfully")
+PY
+
+	cp "$srcdir"/gtolte-cheip.config "$builddir"/arch/arm64/configs/gtolte_cheip.config
+	make -C "$builddir" ARCH="$_carch" HOSTCC=gcc msm8916_defconfig pmos.config gtolte_cheip.config
+	make -C "$builddir" ARCH="$_carch" HOSTCC=gcc olddefconfig
+}
+
+build() {
+	unset LDFLAGS
+	make -C "$builddir" ARCH="$_carch" HOSTCC=gcc CC="${CC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor" \
+		Image Image.gz dtbs modules
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	install -Dm644 "$builddir"/arch/arm64/boot/Image.gz "$pkgdir"/boot/vmlinuz
+	install -Dm644 "$builddir"/arch/arm64/boot/Image "$pkgdir"/boot/Image
+	make -C "$builddir" modules_install dtbs_install \
+		ARCH="$_carch" \
+		INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
+	install -D "$builddir"/include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
+}
+
+sha512sums=""

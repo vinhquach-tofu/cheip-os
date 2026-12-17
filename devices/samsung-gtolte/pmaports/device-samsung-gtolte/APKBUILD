@@ -1,0 +1,38 @@
+# Maintainer: vinhquach-tofu <vinhquach-tofu@users.noreply.github.com>
+pkgname=device-samsung-gtolte
+pkgdesc="Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
+pkgver=1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	linux-samsung-gtolte
+	mkbootimg
+	postmarketos-base
+	mesa-dri-gallium
+	mesa-egl
+	mesa-gbm
+	alsa-ucm-conf
+	alsa-utils
+	iw
+	wireless-regdb
+	bluez
+	e2fsprogs
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	modules-initfs
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums=""

@@ -1,0 +1,129 @@
+name: Build lk2nd for Samsung SM-T295 (gtolte)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-lk2nd:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler python3 tar
+
+      - name: Install arm-none-eabi-gcc
+        uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '15.3.Rel1'
+
+      - name: Clone lk2nd and patch for SM-T295 (gtolte)
+        run: |
+          git clone --depth 1 https://github.com/msm8916-mainline/lk2nd.git lk2nd
+          cat > lk2nd/lk2nd/device/dts/msm8952/sdm429-samsung-gtowifi.dts << 'EOF'
+          // SPDX-License-Identifier: BSD-3-Clause
+
+          /dts-v1/;
+
+          #include <skeleton64.dtsi>
+          #include <lk2nd.dtsi>
+
+          / {
+          	qcom,msm-id = <QCOM_ID_SDM429 0>;
+          	qcom,board-id = <QCOM_BOARD_ID_MTP 0>;
+          	/* Bootloader appears to really want to access symbols */
+          	__symbols__ {};
+          };
+
+          &lk2nd {
+          	gtowifi {
+          		model = "Samsung Galaxy Tab A 8.0 2019 (SM-T290)";
+          		compatible = "samsung,gtowifi";
+          		lk2nd,match-bootloader = "T290*";
+          		lk2nd,dtb-files = "sdm429-samsung-gtowifi";
+          	};
+
+          	gtolte {
+          		model = "Samsung Galaxy Tab A 8.0 2019 LTE (SM-T295)";
+          		compatible = "samsung,gtolte", "samsung,gtowifi";
+          		lk2nd,match-bootloader = "T295*";
+          		lk2nd,dtb-files = "sdm429-samsung-gtolte", "sdm429-samsung-gtowifi";
+          	};
+          };
+          EOF
+          git -C lk2nd diff
+
+      - name: Build lk2nd-msm8952
+        env:
+          LKLE_CFLAGS: -Werror
+        run: |
+          make -C lk2nd -j"$(nproc)" TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-msm8952
+          IMAGE_FILE="lk2nd/build-lk2nd-msm8952/lk2nd.img"
+          IMAGE_SIZE="$(stat -c%s "$IMAGE_FILE")"
+          echo "Built $IMAGE_FILE ($(( IMAGE_SIZE / 1024 )) KiB)"
+          if (( IMAGE_SIZE > 512 * 1024 )); then
+            echo "::error::lk2nd.img exceeds 512 KiB!"
+            exit 1
+          fi
+
+      - name: Package Odin tars and disabled vbmeta
+        run: |
+          mkdir -p out stage-boot stage-vbmeta stage-both
+          cp lk2nd/build-lk2nd-msm8952/lk2nd.img out/lk2nd-msm8952-gtolte.img
+
+          # Generate standard AVB 1.0 disabled vbmeta.img (flags = 2: VERIFICATION_DISABLED)
+          python3 - << 'PY'
+          import struct
+          buf = bytearray(4096)
+          # AvbVBMetaImageHeader (big-endian, 256 bytes):
+          # 0x00: magic "AVB0" (4s)
+          # 0x04: required_libavb_version_major = 1 (I)
+          # 0x08: required_libavb_version_minor = 0 (I)
+          # 0x0C: authentication_data_block_size = 0 (Q)
+          # 0x14: auxiliary_data_block_size = 0 (Q)
+          # 0x1C: algorithm_type = 0 (AVB_ALGORITHM_TYPE_NONE) (I)
+          # 0x20..0x78: offsets/sizes = 0 (11 * Q)
+          # 0x78: flags = 2 (AVB_VBMETA_IMAGE_FLAGS_VERIFICATION_DISABLED) (I)
+          # 0x7C: rollback_index_location = 0 (I)
+          # 0x80: release_string (48s)
+          struct.pack_into('>4sIIQQI', buf, 0, b'AVB0', 1, 0, 0, 0, 0)
+          struct.pack_into('>II', buf, 120, 2, 0)
+          rel = b'avbtool 1.1.0'
+          buf[128:128+len(rel)] = rel
+          with open('out/vbmeta-disabled.img', 'wb') as f:
+              f.write(buf)
+          PY
+
+          cp out/lk2nd-msm8952-gtolte.img stage-boot/boot.img
+          tar --format=ustar -cf out/lk2nd-gtolte-odin.tar -C stage-boot boot.img
+
+          cp out/vbmeta-disabled.img stage-vbmeta/vbmeta.img
+          tar --format=ustar -cf out/vbmeta-disabled-odin.tar -C stage-vbmeta vbmeta.img
+
+          cp out/lk2nd-msm8952-gtolte.img stage-both/boot.img
+          cp out/vbmeta-disabled.img stage-both/vbmeta.img
+          tar --format=ustar -cf out/lk2nd-gtolte-vbmeta-odin.tar -C stage-both boot.img vbmeta.img
+
+          (cd out && sha256sum * > SHA256SUMS-lk2nd.txt)
+          ls -lh out/
+
+      - name: Upload lk2nd artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk2nd-samsung-gtolte
+          path: out/
+          retention-days: 14
+
+      - name: Publish to GitHub Release (gtolte-lk2nd)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view gtolte-lk2nd >/dev/null 2>&1; then
+            gh release create gtolte-lk2nd --prerelease \
+              --title "SM-T295 (samsung-gtolte) lk2nd" \
+              --notes "Patched lk2nd-msm8952 with T295* (samsung,gtolte) support + Odin tars."
+          fi
+          gh release upload gtolte-lk2nd out/* --clobber

@@ -1,0 +1,258 @@
+name: Build Cheip OS for Samsung SM-T295 (gtolte)
+
+on:
+  workflow_dispatch:
+    inputs:
+      default_panel:
+        description: "Default DTB panel variant (jd9367 or ili9881c)"
+        default: "jd9367"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  PMOS_PASSWORD: "147147"
+
+jobs:
+  shell-aarch64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CHEIP_ARCH: aarch64
+      CHEIP_FEATURES: device
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: |
+          VER="$(tr -d ' \n' < RELEASE)"
+          sed -i "0,/^version = .*/s//version = \"$VER\"/" shell/Cargo.toml
+      - name: Alpine edge aarch64 sysroot
+        run: sh scripts/cross-sysroot.sh "$PWD/sysroot"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v2-u2404
+          workspaces: shell
+          shared-key: aarch64-release
+      - name: Build cheip-shell (aarch64)
+        run: sh scripts/cross-shell.sh sysroot cheip-shell-aarch64 strip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gtolte-shell-aarch64
+          path: cheip-shell-aarch64
+          retention-days: 3
+
+  image-gtolte:
+    needs: [shell-aarch64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      DEV: samsung-gtolte
+      PMDEV: samsung-gtolte
+      DEFAULT_PANEL: ${{ inputs.default_panel || 'jd9367' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gtolte-shell-aarch64
+          path: prebuilt/
+
+      - name: Prepare version and prebuilt shell
+        run: |
+          VER="$(tr -d ' \n' < RELEASE)"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          sed -i "0,/^version = .*/s//version = \"$VER\"/" shell/Cargo.toml
+          sed -i "s/^pkgver=.*/pkgver=$VER/" packaging/cheip-shell/APKBUILD packaging/postmarketos-ui-cheip/APKBUILD
+          chmod 755 prebuilt/cheip-shell-aarch64
+          git add -f prebuilt/cheip-shell-aarch64
+          git -c user.name=ci -c user.email=ci@cheipstudio.org commit -qam "gtolte build $VER"
+
+      - name: Install pmbootstrap and image tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils e2fsprogs android-sdk-libsparse-utils mkbootimg
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          mkdir -p "$HOME/.local/bin"
+          ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          sudo modprobe loop || true
+          yes "" | pmbootstrap init || true
+          pmbootstrap config user cheip
+          pmbootstrap config hostname cheip-gtolte
+          echo "WORK=$(pmbootstrap config work)" >> "$GITHUB_ENV"
+          echo "APORTS=$(pmbootstrap config aports)" >> "$GITHUB_ENV"
+
+      - name: Throwaway signing key
+        run: |
+          mkdir -p "$WORK/config_abuild" "$WORK/config_apk_keys"
+          openssl genrsa -out /tmp/tmp.rsa 2048
+          openssl rsa -in /tmp/tmp.rsa -pubout -out keys/cheip-os.rsa.pub
+          cp /tmp/tmp.rsa "$WORK/config_abuild/cheip-os.rsa"
+          cp keys/cheip-os.rsa.pub "$WORK/config_abuild/cheip-os.rsa.pub"
+          cp keys/cheip-os.rsa.pub "$WORK/config_apk_keys/cheip-os.rsa.pub"
+          echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/cheip-os.rsa"' > "$WORK/config_abuild/abuild.conf"
+          chmod 600 "$WORK/config_abuild/cheip-os.rsa"
+          sudo chown -R 12345:12345 "$WORK/config_abuild"
+
+      - name: Build Cheip OS, kernel 7.2.8, and device packages
+        run: |
+          set -x
+          mkdir -p "$APORTS/cheip"
+          cp -r packaging/cheip-shell packaging/postmarketos-ui-cheip "$APORTS/cheip/"
+          git archive --format=tar.gz --prefix="cheip-os-$VER/" -o "$APORTS/cheip/cheip-shell/cheip-os-$VER.tar.gz" HEAD
+          cp keys/cheip-os.rsa.pub "$APORTS/cheip/postmarketos-ui-cheip/"
+
+          cp -r "devices/$DEV/pkg" "$APORTS/cheip/cheip-device-$DEV"
+
+          sh "devices/$DEV/build.sh" "$APORTS" "$PWD" || { tail -n 120 "$WORK/log.txt"; exit 1; }
+
+          pmbootstrap config device "$PMDEV"
+          pmbootstrap config ui cheip
+
+          for pk in cheip-shell postmarketos-ui-cheip "cheip-device-$DEV"; do
+            pmbootstrap checksum "$pk" || { tail -n 80 "$WORK/log.txt"; exit 1; }
+          done
+
+          pmbootstrap build --arch aarch64 cheip-shell postmarketos-ui-cheip "cheip-device-$DEV" || \
+            { sleep 30; pmbootstrap build --arch aarch64 cheip-shell postmarketos-ui-cheip "cheip-device-$DEV"; } || \
+            { tail -n 150 "$WORK/log.txt"; exit 1; }
+
+      - name: Build temp debug boot images and full Cheip OS images
+        run: |
+          set -eux
+          mkdir -p out
+
+          # 1) Full Cheip OS rootfs + normal initramfs
+          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add "cheip-device-$DEV" || { tail -n 150 "$WORK/log.txt"; exit 1; }
+          EXP_NORM=$(mktemp -d)
+          pmbootstrap export "$EXP_NORM"
+          ls -la "$EXP_NORM"
+
+          ROOTFS_CHROOT="$WORK/chroot_rootfs_$PMDEV"
+          sudo ls -la "$ROOTFS_CHROOT/boot" "$ROOTFS_CHROOT/boot/dtbs/qcom"
+          BDIR="/tmp/gtolte-boot-stage"
+          rm -rf "$BDIR" && mkdir -p "$BDIR"
+          sudo cp -L "$ROOTFS_CHROOT/boot/vmlinuz" "$BDIR/vmlinuz"
+          sudo cp -L "$ROOTFS_CHROOT/boot/Image" "$BDIR/Image"
+          sudo cp -L "$ROOTFS_CHROOT/boot/initramfs" "$BDIR/initramfs-norm"
+          sudo cp -L "$ROOTFS_CHROOT/boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb" "$BDIR/sdm429-samsung-gtolte-jd9367.dtb"
+          sudo cp -L "$ROOTFS_CHROOT/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb" "$BDIR/sdm429-samsung-gtolte-ili9881c.dtb"
+          sudo chown -R "$(id -u):$(id -g)" "$BDIR"
+
+          VMLINUZ="$BDIR/vmlinuz"
+          IMAGE_RAW="$BDIR/Image"
+          INITFS_NORM="$BDIR/initramfs-norm"
+          DTB_JD="$BDIR/sdm429-samsung-gtolte-jd9367.dtb"
+          DTB_ILI="$BDIR/sdm429-samsung-gtolte-ili9881c.dtb"
+          CMDLINE="console=tty0 loglevel=4 clk_ignore_unused pd_ignore_unused"
+
+          # Pack fastboot-bootable Cheip OS boot images for BOTH panel variants
+          for var in jd9367 ili9881c; do
+            DTB="$BDIR/sdm429-samsung-gtolte-${var}.dtb"
+            cat "$VMLINUZ" "$DTB" > "/tmp/zImage-${var}.dtb"
+            mkbootimg \
+              --kernel "/tmp/zImage-${var}.dtb" \
+              --ramdisk "$INITFS_NORM" \
+              --cmdline "$CMDLINE" \
+              --base 0x80000000 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x02800000 \
+              --second_offset 0x00f00000 \
+              --tags_offset 0x02600000 \
+              --pagesize 2048 \
+              -o "out/cheip-gtolte-boot-${var}.img"
+          done
+
+          # Build /boot ext2 image for cache partition (lk2nd extlinux.conf with both panels)
+          BOOT_TREE=$(mktemp -d)
+          mkdir -p "$BOOT_TREE/extlinux" "$BOOT_TREE/dtbs/qcom"
+          cp "$IMAGE_RAW" "$BOOT_TREE/Image"
+          cp "$INITFS_NORM" "$BOOT_TREE/initramfs"
+          cp "$DTB_JD" "$BOOT_TREE/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb"
+          cp "$DTB_ILI" "$BOOT_TREE/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb"
+          cat > "$BOOT_TREE/extlinux/extlinux.conf" << EOF
+          TIMEOUT 30
+          DEFAULT cheip-${DEFAULT_PANEL}
+
+          LABEL cheip-jd9367
+              MENU LABEL Cheip OS (SM-T295 JD9367 panel)
+              LINUX /Image
+              INITRD /initramfs
+              FDT /dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb
+              APPEND ${CMDLINE}
+
+          LABEL cheip-ili9881c
+              MENU LABEL Cheip OS (SM-T295 ILI9881C panel)
+              LINUX /Image
+              INITRD /initramfs
+              FDT /dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb
+              APPEND ${CMDLINE}
+          EOF
+          RAW_CACHE="/tmp/cheip-cache.raw"
+          truncate -s 160M "$RAW_CACHE"
+          /usr/sbin/mkfs.ext2 -q -L cheip-boot -d "$BOOT_TREE" "$RAW_CACHE"
+          img2simg "$RAW_CACHE" "out/cheip-gtolte-cache.simg"
+          rm -f "$RAW_CACHE"
+
+          # Convert full pmOS rootfs image to Android sparse for fastboot flash userdata
+          cp -L "$EXP_NORM/$PMDEV.img" "/tmp/cheip-rootfs.raw"
+          img2simg "/tmp/cheip-rootfs.raw" "out/cheip-gtolte-userdata.simg"
+          rm -f "/tmp/cheip-rootfs.raw"
+
+          # 2) Build TEMP-DEBUG boot images (initramfs with debug-shell: boots in RAM over USB with telnet on 172.16.42.1!)
+          if pmbootstrap -y initfs hook_add debug-shell; then
+            sudo cp -L "$ROOTFS_CHROOT/boot/initramfs" "$BDIR/initramfs-dbg"
+            sudo chown "$(id -u):$(id -g)" "$BDIR/initramfs-dbg"
+            INITFS_DBG="$BDIR/initramfs-dbg"
+          else
+            echo "::warning::debug-shell hook unavailable; falling back to standard initramfs"
+            INITFS_DBG="$INITFS_NORM"
+          fi
+          for var in jd9367 ili9881c; do
+            DTB="$BDIR/sdm429-samsung-gtolte-${var}.dtb"
+            cat "$VMLINUZ" "$DTB" > "/tmp/zImage-dbg-${var}.dtb"
+            mkbootimg \
+              --kernel "/tmp/zImage-dbg-${var}.dtb" \
+              --ramdisk "$INITFS_DBG" \
+              --cmdline "${CMDLINE} pmos.debug-shell" \
+              --base 0x80000000 \
+              --kernel_offset 0x00008000 \
+              --ramdisk_offset 0x02800000 \
+              --second_offset 0x00f00000 \
+              --tags_offset 0x02600000 \
+              --pagesize 2048 \
+              -o "out/cheip-gtolte-temp-debug-${var}.img"
+          done
+
+          xz -T0 -f out/cheip-gtolte-cache.simg
+          xz -T0 -f out/cheip-gtolte-userdata.simg
+          (cd out && sha256sum * > SHA256SUMS-cheip.txt)
+          ls -lh out/
+
+      - name: Upload Cheip OS SM-T295 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cheip-samsung-gtolte
+          path: out/
+          retention-days: 14
+
+      - name: Publish to GitHub Release (gtolte-dev)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view gtolte-dev >/dev/null 2>&1; then
+            gh release create gtolte-dev --prerelease \
+              --title "Cheip OS for SM-T295 (samsung-gtolte)" \
+              --notes "Mainline Linux 7.2.8 + Cheip OS aarch64 images for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295 / gtolte). Includes RAM temp-debug fastboot boot images and permanent cache+userdata images for both JD9367 and ILI9881C panels."
+          fi
+          gh release upload gtolte-dev out/* --clobber

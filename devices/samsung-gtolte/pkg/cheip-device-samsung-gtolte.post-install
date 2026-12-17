@@ -1,0 +1,6 @@
+#!/bin/sh
+# Disable Lumia-specific cheip-firmware (interferes with QDSP6 adsp remoteproc on non-Lumia QCOM)
+rc-update del cheip-firmware default >/dev/null 2>&1 || true
+# Extract proprietary Qualcomm firmware from this tablet's own eMMC partitions on first boot
+rc-update add gtolte-firmware default >/dev/null 2>&1 || true
+exit 0
