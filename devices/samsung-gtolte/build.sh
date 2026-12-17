@@ -31,4 +31,13 @@ fi
 
 pmbootstrap config device samsung-gtolte
 pmbootstrap checksum linux-samsung-gtolte device-samsung-gtolte
+WORK_LOG="$(pmbootstrap config work)/log.txt"
+(
+	while sleep 45; do
+		[ -f "$WORK_LOG" ] && echo "=== pmbootstrap progress ===" && tail -n 3 "$WORK_LOG"
+	done
+) &
+MON_PID=$!
+trap 'kill "$MON_PID" 2>/dev/null || true' EXIT
 pmbootstrap -y build --arch aarch64 linux-samsung-gtolte device-samsung-gtolte
+kill "$MON_PID" 2>/dev/null || true

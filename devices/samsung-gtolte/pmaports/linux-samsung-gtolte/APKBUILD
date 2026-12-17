@@ -100,9 +100,9 @@ jd = base.replace('"samsung,gtowifi-ili9881c-ld"', '"samsung,gtowifi-jd9367-txd"
 with open(os.path.join(qcom, "sdm429-samsung-gtolte-jd9367.dts"), "w") as f:
     f.write(jd)
 
-# Default sdm429-samsung-gtolte.dts (JD9367; workflow repacks both variants too)
+# Default sdm429-samsung-gtolte.dts (ILI9881C; both variants are packaged)
 with open(os.path.join(qcom, "sdm429-samsung-gtolte.dts"), "w") as f:
-    f.write(jd)
+    f.write(base)
 
 mk_path = os.path.join(qcom, "Makefile")
 mk = open(mk_path, "r").read()
@@ -123,20 +123,29 @@ PY
 
 build() {
 	unset LDFLAGS
-	make -C "$builddir" ARCH="$_carch" HOSTCC=gcc CC="${CC:-gcc}" \
+	make -C "$builddir" -j"$(nproc)" ARCH="$_carch" HOSTCC=gcc CC="${CC:-gcc}" \
 		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor" \
-		Image Image.gz dtbs modules
+		Image Image.gz \
+		qcom/sdm429-samsung-gtolte.dtb \
+		qcom/sdm429-samsung-gtolte-jd9367.dtb \
+		qcom/sdm429-samsung-gtolte-ili9881c.dtb \
+		modules
 }
 
 package() {
-	mkdir -p "$pkgdir"/boot
+	mkdir -p "$pkgdir"/boot/dtbs/qcom
 	install -Dm644 "$builddir"/arch/arm64/boot/Image.gz "$pkgdir"/boot/vmlinuz
 	install -Dm644 "$builddir"/arch/arm64/boot/Image "$pkgdir"/boot/Image
-	make -C "$builddir" modules_install dtbs_install \
+	install -Dm644 "$builddir"/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte.dtb \
+		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte.dtb
+	install -Dm644 "$builddir"/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte-jd9367.dtb \
+		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb
+	install -Dm644 "$builddir"/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte-ili9881c.dtb \
+		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb
+	make -C "$builddir" -j"$(nproc)" modules_install \
 		ARCH="$_carch" \
 		INSTALL_MOD_PATH="$pkgdir" \
-		INSTALL_MOD_STRIP=1 \
-		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+		INSTALL_MOD_STRIP=1
 	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
 	install -D "$builddir"/include/config/kernel.release \
 		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release

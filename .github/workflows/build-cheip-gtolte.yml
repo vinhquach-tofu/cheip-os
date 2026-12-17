@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       default_panel:
-        description: "Default DTB panel variant (jd9367 or ili9881c)"
-        default: "jd9367"
+        description: "Default DTB panel variant (ili9881c or jd9367)"
+        default: "ili9881c"
         required: false
       shell_run_id:
         description: "Optional prior workflow run ID to reuse gtolte-shell-aarch64 artifact"
@@ -59,7 +59,7 @@ jobs:
     env:
       DEV: samsung-gtolte
       PMDEV: samsung-gtolte
-      DEFAULT_PANEL: ${{ inputs.default_panel || 'jd9367' }}
+      DEFAULT_PANEL: ${{ inputs.default_panel || 'ili9881c' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -118,6 +118,7 @@ jobs:
           cp keys/cheip-os.rsa.pub "$WORK/config_abuild/cheip-os.rsa.pub"
           cp keys/cheip-os.rsa.pub "$WORK/config_apk_keys/cheip-os.rsa.pub"
           echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/cheip-os.rsa"' > "$WORK/config_abuild/abuild.conf"
+          echo "JOBS=$(nproc)" >> "$WORK/config_abuild/abuild.conf"
           chmod 600 "$WORK/config_abuild/cheip-os.rsa"
           sudo chown -R 12345:12345 "$WORK/config_abuild"
 
