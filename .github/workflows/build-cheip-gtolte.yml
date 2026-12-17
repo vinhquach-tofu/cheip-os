@@ -96,7 +96,7 @@ jobs:
       - name: Install pmbootstrap and image tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils e2fsprogs android-sdk-libsparse-utils mkbootimg
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils e2fsprogs android-sdk-libsparse-utils
           git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
           mkdir -p "$HOME/.local/bin"
           ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
@@ -174,21 +174,61 @@ jobs:
           DTB_ILI="$BDIR/sdm429-samsung-gtolte-ili9881c.dtb"
           CMDLINE="console=tty0 loglevel=4 clk_ignore_unused pd_ignore_unused"
 
+          # Pure Python Android boot image v0 packer (avoids Ubuntu 24.04 broken /usr/bin/mkbootimg gki bug)
+          cat > /tmp/mkbootimg_v0.py << 'PY'
+          import hashlib, struct, sys
+
+          def pad(data, page):
+              rem = len(data) % page
+              return data + (b'\x00' * (page - rem) if rem else b'')
+
+          kernel_path, ramdisk_path, cmdline, out_path = sys.argv[1:5]
+          page = 2048
+          base = 0x80000000
+          k_addr = base + 0x00008000
+          r_addr = base + 0x02800000
+          s_addr = base + 0x00f00000
+          t_addr = base + 0x02600000
+
+          kernel = open(kernel_path, 'rb').read()
+          ramdisk = open(ramdisk_path, 'rb').read()
+          h = hashlib.sha1()
+          h.update(kernel); h.update(struct.pack('<I', len(kernel)))
+          h.update(ramdisk); h.update(struct.pack('<I', len(ramdisk)))
+          h.update(b''); h.update(struct.pack('<I', 0))
+          digest = h.digest().ljust(32, b'\x00')
+
+          cmd_bytes = cmdline.encode('ascii')
+          hdr = struct.pack(
+              '<8s10I16s512s32s1024s',
+              b'ANDROID!',
+              len(kernel), k_addr,
+              len(ramdisk), r_addr,
+              0, s_addr,
+              t_addr, page,
+              0, 0,
+              b'',
+              cmd_bytes[:512].ljust(512, b'\x00'),
+              digest,
+              cmd_bytes[512:1536].ljust(1024, b'\x00'),
+          )
+          out = pad(hdr, page) + pad(kernel, page) + pad(ramdisk, page)
+          open(out_path, 'wb').write(out)
+          print(f'Packed {out_path}: {len(out)} B (kernel={len(kernel)}, ramdisk={len(ramdisk)})')
+          PY
+
+          # Also preserve pmbootstrap's native boot.img
+          cp -L "$EXP_NORM/boot.img" "out/cheip-gtolte-pmos-boot.img"
+
           # Pack fastboot-bootable Cheip OS boot images for BOTH panel variants
           for var in jd9367 ili9881c; do
             DTB="$BDIR/sdm429-samsung-gtolte-${var}.dtb"
             cat "$VMLINUZ" "$DTB" > "/tmp/zImage-${var}.dtb"
-            mkbootimg \
-              --kernel "/tmp/zImage-${var}.dtb" \
-              --ramdisk "$INITFS_NORM" \
-              --cmdline "$CMDLINE" \
-              --base 0x80000000 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x02800000 \
-              --second_offset 0x00f00000 \
-              --tags_offset 0x02600000 \
-              --pagesize 2048 \
-              -o "out/cheip-gtolte-boot-${var}.img"
+            python3 /tmp/mkbootimg_v0.py \
+              "/tmp/zImage-${var}.dtb" \
+              "$INITFS_NORM" \
+              "$CMDLINE" \
+              "out/cheip-gtolte-boot-${var}.img"
           done
 
           # Build /boot ext2 image for cache partition (lk2nd extlinux.conf with both panels)
@@ -202,18 +242,18 @@ jobs:
           TIMEOUT 30
           DEFAULT cheip-${DEFAULT_PANEL}
 
-          LABEL cheip-jd9367
-              MENU LABEL Cheip OS (SM-T295 JD9367 panel)
-              LINUX /Image
-              INITRD /initramfs
-              FDT /dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb
-              APPEND ${CMDLINE}
-
           LABEL cheip-ili9881c
               MENU LABEL Cheip OS (SM-T295 ILI9881C panel)
               LINUX /Image
               INITRD /initramfs
               FDT /dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb
+              APPEND ${CMDLINE}
+
+          LABEL cheip-jd9367
+              MENU LABEL Cheip OS (SM-T295 JD9367 panel)
+              LINUX /Image
+              INITRD /initramfs
+              FDT /dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb
               APPEND ${CMDLINE}
           EOF
           RAW_CACHE="/tmp/cheip-cache.raw"
@@ -239,23 +279,28 @@ jobs:
           for var in jd9367 ili9881c; do
             DTB="$BDIR/sdm429-samsung-gtolte-${var}.dtb"
             cat "$VMLINUZ" "$DTB" > "/tmp/zImage-dbg-${var}.dtb"
-            mkbootimg \
-              --kernel "/tmp/zImage-dbg-${var}.dtb" \
-              --ramdisk "$INITFS_DBG" \
-              --cmdline "${CMDLINE} pmos.debug-shell" \
-              --base 0x80000000 \
-              --kernel_offset 0x00008000 \
-              --ramdisk_offset 0x02800000 \
-              --second_offset 0x00f00000 \
-              --tags_offset 0x02600000 \
-              --pagesize 2048 \
-              -o "out/cheip-gtolte-temp-debug-${var}.img"
+            python3 /tmp/mkbootimg_v0.py \
+              "/tmp/zImage-dbg-${var}.dtb" \
+              "$INITFS_DBG" \
+              "${CMDLINE} pmos.debug-shell" \
+              "out/cheip-gtolte-temp-debug-${var}.img"
           done
+
+          # Save built aarch64 APKs so future image rebuilds don't have to recompile kernel 7.2.8
+          mkdir -p out-apks
+          cp -a "$WORK/packages/edge/aarch64/"*gtolte*.apk "$WORK/packages/edge/aarch64/"*cheip*.apk out-apks/ 2>/dev/null || true
 
           xz -T0 -f out/cheip-gtolte-cache.simg
           xz -T0 -f out/cheip-gtolte-userdata.simg
           (cd out && sha256sum * > SHA256SUMS-cheip.txt)
-          ls -lh out/
+          ls -lh out/ out-apks/
+
+      - name: Upload built APKs cache
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtolte-apks
+          path: out-apks/
+          retention-days: 14
 
       - name: Upload Cheip OS SM-T295 artifacts
         uses: actions/upload-artifact@v4
