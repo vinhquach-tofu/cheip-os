@@ -30,7 +30,7 @@ makedepends="
 	zstd
 "
 source="
-	linux-msm89x7-$_commit.tar.gz::https://github.com/yarons/linux_msm89x7/archive/$_commit.tar.gz
+	linux-msm89x7-$_commit.tar.gz
 	panel-samsung-gtowifi-jd9367-txd.c
 	0001-drm-panel-add-samsung-gtowifi-jd9367-txd.patch
 	0003-PM-QoS-gtolte-hold-2000us-runtime-cpu-latency.patch

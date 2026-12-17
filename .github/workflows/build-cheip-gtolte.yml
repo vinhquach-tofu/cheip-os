@@ -7,15 +7,21 @@ on:
         description: "Default DTB panel variant (jd9367 or ili9881c)"
         default: "jd9367"
         required: false
+      shell_run_id:
+        description: "Optional prior workflow run ID to reuse gtolte-shell-aarch64 artifact"
+        default: ""
+        required: false
 
 permissions:
   contents: write
+  actions: read
 
 env:
   PMOS_PASSWORD: "147147"
 
 jobs:
   shell-aarch64:
+    if: ${{ inputs.shell_run_id == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -43,10 +49,11 @@ jobs:
         with:
           name: gtolte-shell-aarch64
           path: cheip-shell-aarch64
-          retention-days: 3
+          retention-days: 7
 
   image-gtolte:
     needs: [shell-aarch64]
+    if: ${{ always() && (needs.shell-aarch64.result == 'success' || needs.shell-aarch64.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -62,9 +69,19 @@ jobs:
           df -h
 
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.shell_run_id == '' }}
         with:
           name: gtolte-shell-aarch64
           path: prebuilt/
+
+      - name: Download prebuilt shell from prior run
+        if: ${{ inputs.shell_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p prebuilt
+          gh run download "${{ inputs.shell_run_id }}" -R "${{ github.repository }}" -n gtolte-shell-aarch64 -D prebuilt
+          ls -lh prebuilt/
 
       - name: Prepare version and prebuilt shell
         run: |

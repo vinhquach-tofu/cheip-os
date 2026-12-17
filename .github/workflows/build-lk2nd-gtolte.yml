@@ -121,9 +121,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view gtolte-lk2nd >/dev/null 2>&1; then
-            gh release create gtolte-lk2nd --prerelease \
+          if ! gh release view gtolte-lk2nd -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create gtolte-lk2nd -R "${{ github.repository }}" --prerelease \
               --title "SM-T295 (samsung-gtolte) lk2nd" \
               --notes "Patched lk2nd-msm8952 with T295* (samsung,gtolte) support + Odin tars."
           fi
-          gh release upload gtolte-lk2nd out/* --clobber
+          gh release upload gtolte-lk2nd -R "${{ github.repository }}" out/* --clobber
