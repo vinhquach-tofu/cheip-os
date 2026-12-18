@@ -35,15 +35,14 @@ mtp_start() {
 	UID_=$(id -u "$U" 2>/dev/null || echo 10000); GID_=$(id -g "$U" 2>/dev/null || echo 10000)
 	H=$(getent passwd "$U" | cut -d: -f6)
 	[ -n "$H" ] || H=$(awk -F: '$3 == 10000 {print $6}' /etc/passwd); H=${H:-/home/cheip}
-	# the whole microSD home first (what Windows shows as the phone), then
-	# the usual folders; inotify stays off (0.4.86 froze with it on)
-	STORES="storage \"$H\" \"Internal storage\" \"rw\"
-"
+	# Expose one single clean Internal storage drive (which already contains
+	# Documents, Downloads, Pictures, Music, Movies) instead of 6 duplicate drives;
+	# inotify stays off (0.4.86 froze with it on)
 	for d in Documents Downloads Pictures Music Movies; do
 		[ -d "$H/$d" ] || { mkdir -p "$H/$d" && chown "$UID_:$GID_" "$H/$d"; }
-		STORES="${STORES}storage \"$H/$d\" \"$d\" \"rw\"
-"
 	done
+	STORES="storage \"$H\" \"Internal storage\" \"rw\"
+"
 	BAT=$(ls -d /sys/class/power_supply/*/capacity 2>/dev/null | head -n 1)
 	BATL=""; [ -n "$BAT" ] && BATL="battery_capacity \"$BAT\""
 	cat > /etc/umtprd/umtprd.conf <<CONF

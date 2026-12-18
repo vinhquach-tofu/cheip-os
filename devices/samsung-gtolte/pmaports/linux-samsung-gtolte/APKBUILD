@@ -2,7 +2,7 @@
 _flavor="samsung-gtolte"
 pkgname="linux-$_flavor"
 pkgver=7.2.8
-pkgrel=1
+pkgrel=2
 pkgdesc="Mainline Linux 7.2.8 kernel for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
 arch="aarch64"
 _carch="arm64"
@@ -131,8 +131,8 @@ cci_hi846 = """&cci_i2c0 {
 \t\tpinctrl-names = "default";
 
 \t\torientation = <1>;
-\t\t/* Vendor mount angle 90 is clockwise, this property is counter-clockwise */
-\t\trotation = <270>;
+\t\t/* Matches Cheip OS camera.rs clockwise rotation convention for SM-T295 rear HI-846 */
+\t\trotation = <90>;
 
 \t\tport {
 \t\t\trear_cam_ep: endpoint {

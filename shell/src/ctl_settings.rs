@@ -1607,6 +1607,23 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let key = key.to_string();
         if let Some(id) = key.strip_prefix("t:") {
             ui.global::<Sys>().invoke_toggle(id.into());
+            // When Bluetooth is switched on inside Settings > Connected devices,
+            // wait briefly for rfkill unblock + adapter power-on, then auto-scan.
+            if id == "bt" && on {
+                let live = shared().map(|st| st.borrow().live).unwrap_or(false);
+                if live {
+                    let weak = ui.as_weak();
+                    slint::Timer::single_shot(std::time::Duration::from_millis(1400), move || {
+                        let Some(ui) = weak.upgrade() else { return };
+                        if !BT_SCANNING.with(|b| b.replace(true)) {
+                            refresh(&ui);
+                            bt_scan(&ui);
+                        }
+                    });
+                }
+            } else if id == "bt" && !on {
+                BT.with(|b| b.borrow_mut().clear());
+            }
         } else if let Some(id) = key.strip_prefix("n:") {
             // notifications of one app: the same list the app's own options use
             if let Some(st) = shared() {

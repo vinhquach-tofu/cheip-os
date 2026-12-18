@@ -412,70 +412,91 @@ fn send_shown(f: impl FnOnce(u32) -> ToWl) {
     }
 }
 
+fn handle_window_id(ui: &AppWindow, id: u32, app_id: &str, is_open: bool) {
+    let g = ui.global::<Shell>();
+    let mut show = false;
+    WL.with(|w| {
+        let mut w = w.borrow_mut();
+        // which shell app this window belongs to
+        let lower = app_id.to_lowercase();
+        let app = APPS
+            .iter()
+            .find(|(_, _, a)| lower.contains(a))
+            .map(|(s, _, _)| s.to_string())
+            .or_else(|| lower.strip_prefix("waydroid.").map(|p| p.to_string()))
+            .or_else(|| crate::linux_apps::matches_app_id(&lower))
+            // a window with no app_id while the browser was started
+            // in the background is the browser, not the app being
+            // opened (0.5.6: K-9 Mail showed the browser)
+            .or_else(|| if is_open && lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
+            .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
+        if let Some(app) = app {
+            if !w.windows.contains_key(&app) {
+                w.windows.insert(app.clone(), id);
+            }
+            if w.pending.as_deref() == Some(app.as_str()) {
+                w.pending = None;
+                WAITING.set(None);
+            }
+            if g.get_app_open() && g.get_app_id().as_str() == app {
+                if let Some(prev) = w.shown.filter(|&p| p != id) {
+                    if w.android_shown && !w.android_stack.contains(&prev) {
+                        w.android_stack.push(prev);
+                    }
+                }
+                w.shown = Some(id);
+                show = true;
+            } else if g.get_app_open()
+                && w.android_shown
+                && (lower.starts_with("waydroid.") || lower.contains("permission") || lower.contains("android"))
+            {
+                // Android permission dialog / chooser / system modal opened over the active app:
+                // bring it to the foreground and stack the underlying app so it returns on close.
+                if let Some(prev) = w.shown.filter(|&p| p != id) {
+                    if !w.android_stack.contains(&prev) {
+                        w.android_stack.push(prev);
+                    }
+                }
+                w.shown = Some(id);
+                show = true;
+            }
+        } else if is_open && g.get_app_open() && w.android_shown && lower.is_empty() {
+            // Waydroid creates modal/permission xdg_toplevels before calling set_app_id:
+            // promote immediately so Android doesn't obscure or auto-dismiss the dialog.
+            if let Some(prev) = w.shown.filter(|&p| p != id) {
+                if !w.android_stack.contains(&prev) {
+                    w.android_stack.push(prev);
+                }
+            }
+            w.shown = Some(id);
+            show = true;
+        }
+    });
+    if show {
+        send(ToWl::Show(Some(id)));
+    } else if is_open && WL.with(|w| w.borrow().windows.get("browser") == Some(&id)) {
+        // the browser in standby: paused once its window is up
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            let _ = slint::invoke_from_event_loop(|| {
+                let Some(ui) = crate::controller::ui_handle() else { return };
+                let g = ui.global::<Shell>();
+                if !(g.get_app_open() && g.get_app_id().as_str() == "browser") {
+                    pause_app("browser", true);
+                }
+            });
+        });
+    }
+}
+
 fn on_event(ui: &AppWindow, ev: ToUi) {
     let g = ui.global::<Shell>();
     match ev {
         ToUi::Opened { id, app_id, .. } => {
-            let mut show = false;
-            WL.with(|w| {
-                let mut w = w.borrow_mut();
-                // which shell app this window belongs to
-                let lower = app_id.to_lowercase();
-                let app = APPS
-                    .iter()
-                    .find(|(_, _, a)| lower.contains(a))
-                    .map(|(s, _, _)| s.to_string())
-                    .or_else(|| lower.strip_prefix("waydroid.").map(|p| p.to_string()))
-                    .or_else(|| crate::linux_apps::matches_app_id(&lower))
-                    // a window with no app_id while the browser was started
-                    // in the background is the browser, not the app being
-                    // opened (0.5.6: K-9 Mail showed the browser)
-                    .or_else(|| if lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
-                    .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
-                if let Some(app) = app {
-                    if !w.windows.contains_key(&app) {
-                        w.windows.insert(app.clone(), id);
-                    }
-                    if w.pending.as_deref() == Some(app.as_str()) {
-                        w.pending = None;
-                        WAITING.set(None);
-                    }
-                    if g.get_app_open() && g.get_app_id().as_str() == app {
-                        if let Some(prev) = w.shown.filter(|&p| p != id) {
-                            if w.android_shown && !w.android_stack.contains(&prev) {
-                                w.android_stack.push(prev);
-                            }
-                        }
-                        w.shown = Some(id);
-                        show = true;
-                    } else if g.get_app_open() && w.android_shown && lower.starts_with("waydroid.") {
-                        // Android permission dialog / chooser / system modal opened over the active app:
-                        // bring it to the foreground and stack the underlying app so it returns on close.
-                        if let Some(prev) = w.shown.filter(|&p| p != id) {
-                            if !w.android_stack.contains(&prev) {
-                                w.android_stack.push(prev);
-                            }
-                        }
-                        w.shown = Some(id);
-                        show = true;
-                    }
-                }
-            });
-            if show {
-                send(ToWl::Show(Some(id)));
-            } else if WL.with(|w| w.borrow().windows.get("browser") == Some(&id)) {
-                // the browser in standby: paused once its window is up
-                std::thread::spawn(|| {
-                    std::thread::sleep(std::time::Duration::from_secs(4));
-                    let _ = slint::invoke_from_event_loop(|| {
-                        let Some(ui) = crate::controller::ui_handle() else { return };
-                        let g = ui.global::<Shell>();
-                        if !(g.get_app_open() && g.get_app_id().as_str() == "browser") {
-                            pause_app("browser", true);
-                        }
-                    });
-                });
-            }
+            handle_window_id(ui, id, &app_id, true);
+        }
+        ToUi::AppId { id, app_id } => {
+            handle_window_id(ui, id, &app_id, false);
         }
         ToUi::Scene { id, layers } => {
             let shown = WL.with(|x| x.borrow().shown);

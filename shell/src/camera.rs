@@ -61,7 +61,14 @@ pub fn list() -> Vec<CamInfo> {
             .map(|c| c.rsplit(',').next().unwrap_or("").to_string())
             .unwrap_or_default();
         let max = max_size(&Path::new("/dev").join(&name)).unwrap_or((0, 0));
-        out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max });
+        let front = orient == 0;
+        let mut rotation = read_u32(&node.join("rotation")).unwrap_or(0) % 360;
+        // Upstream SM-T290/T295 DT specifies GC2375H front sensor rotation=90 (CCW),
+        // while camera.rs rotates clockwise (vendor MountAngle=270 CW).
+        if front && model == "gc2375h" && rotation == 90 {
+            rotation = 270;
+        }
+        out.push(CamInfo { id, front, rotation, model, max });
     }
     let rank = |c: &CamInfo| (c.front, c.lens_label() != "1×", c.id.clone());
     out.sort_by_key(rank);
@@ -245,7 +252,7 @@ mod real {
     use std::os::fd::AsRawFd;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicI32, Ordering};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     const V4L2_CID_FOCUS_ABSOLUTE: u32 = 0x009a_090a;
@@ -276,15 +283,25 @@ mod real {
         .as_ref()
     }
 
-    fn set_lens_focus(pos: i32) {
-        let pos = pos.clamp(0, 1023);
-        LAST_FOCUS.store(pos, Ordering::Relaxed);
-        let Some(dev) = find_lens_dev() else { return };
-        let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(dev) else { return };
-        const VIDIOC_S_CTRL: u32 = (3 << 30) | ((std::mem::size_of::<V4l2Control>() as u32) << 16) | (0x56 << 8) | 28;
-        let mut ctrl = V4l2Control { id: V4L2_CID_FOCUS_ABSOLUTE, value: pos };
-        // SAFETY: matches kernel struct v4l2_control layout for VIDIOC_S_CTRL
-        let _ = unsafe { libc::ioctl(f.as_raw_fd(), VIDIOC_S_CTRL as _, &mut ctrl) };
+    /// Keeps the VCM lens subdevice open for the lifetime of a preview or still
+    /// capture so kernel runtime PM (e.g. dw9714 + pm8953_l17) stays powered
+    /// and holds the focused lens position instead of resetting to 0 on close.
+    struct LensHandle(std::fs::File);
+
+    impl LensHandle {
+        fn open() -> Option<Self> {
+            let dev = find_lens_dev()?;
+            std::fs::OpenOptions::new().read(true).write(true).open(dev).ok().map(Self)
+        }
+
+        fn set_focus(&self, pos: i32) -> bool {
+            let pos = pos.clamp(0, 1023);
+            LAST_FOCUS.store(pos, Ordering::Relaxed);
+            const VIDIOC_S_CTRL: u32 = (3 << 30) | ((std::mem::size_of::<V4l2Control>() as u32) << 16) | (0x56 << 8) | 28;
+            let mut ctrl = V4l2Control { id: V4L2_CID_FOCUS_ABSOLUTE, value: pos };
+            // SAFETY: matches kernel struct v4l2_control layout for VIDIOC_S_CTRL
+            unsafe { libc::ioctl(self.0.as_raw_fd(), VIDIOC_S_CTRL as _, &mut ctrl) == 0 }
+        }
     }
 
     /// Fast center-ROI edge-contrast sharpness metric for coarse-to-fine VCM autofocus
@@ -317,6 +334,7 @@ mod real {
     }
 
     struct AfSweep {
+        lens: Arc<LensHandle>,
         steps: Vec<i32>,
         idx: usize,
         settle: u8,
@@ -327,9 +345,10 @@ mod real {
     }
 
     impl AfSweep {
-        fn new() -> Self {
+        fn new(lens: Arc<LensHandle>) -> Self {
             Self {
-                steps: vec![140, 240, 340, 440, 540, 640, 740, 840],
+                lens,
+                steps: vec![120, 220, 320, 420, 520, 620, 720, 820],
                 idx: 0,
                 settle: 4,
                 best_pos: 350,
@@ -345,7 +364,7 @@ mod real {
             if self.settle > 0 {
                 self.settle -= 1;
                 if self.settle == 0 && self.idx == 0 && !self.fine {
-                    set_lens_focus(self.steps[0]);
+                    self.lens.set_focus(self.steps[0]);
                     self.settle = 2;
                 }
                 return;
@@ -358,17 +377,18 @@ mod real {
             }
             self.idx += 1;
             if self.idx < self.steps.len() {
-                set_lens_focus(self.steps[self.idx]);
+                self.lens.set_focus(self.steps[self.idx]);
                 self.settle = 2;
             } else if !self.fine {
                 self.fine = true;
                 let b = self.best_pos;
                 self.steps = vec![(b - 45).max(40), b, (b + 45).min(980)];
                 self.idx = 0;
-                set_lens_focus(self.steps[0]);
+                self.lens.set_focus(self.steps[0]);
                 self.settle = 2;
             } else {
-                set_lens_focus(self.best_pos);
+                self.lens.set_focus(self.best_pos);
+                eprintln!("camera: af locked pos {} (score {:.2})", self.best_pos, self.best_score);
                 self.done = true;
             }
         }
@@ -389,7 +409,13 @@ mod real {
     }
 
     fn preview_caps() -> gst::Caps {
-        "video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];video/x-raw,format=RGBA"
+        // Prefer standard 4:3 resolutions first so sensors like GC2375H don't get cropped to 16:9
+        "video/x-raw,format=RGBA,width=1280,height=960;\
+         video/x-raw,format=RGBA,width=1024,height=768;\
+         video/x-raw,format=RGBA,width=960,height=720;\
+         video/x-raw,format=RGBA,width=800,height=600;\
+         video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];\
+         video/x-raw,format=RGBA"
             .parse()
             .unwrap_or_else(|_| gst::Caps::builder("video/x-raw").field("format", "RGBA").build())
     }
@@ -421,6 +447,7 @@ mod real {
     /// The running camera: preview only, or preview and recording
     pub struct Preview {
         pipe: gst::Pipeline,
+        _lens: Option<Arc<LensHandle>>,
         pub recording: bool,
         started: Instant,
     }
@@ -449,12 +476,15 @@ mod real {
             caps.set_property("caps", preview_caps());
             let flip = make("videoflip")?;
             flip.set_property_from_str("method", flip_method(rot, mirror));
-            let af = if !cam.front && find_lens_dev().is_some() {
-                set_lens_focus(LAST_FOCUS.load(Ordering::Relaxed));
-                Some(Mutex::new(AfSweep::new()))
+            let lens = if !cam.front {
+                LensHandle::open().map(|l| {
+                    l.set_focus(LAST_FOCUS.load(Ordering::Relaxed));
+                    Arc::new(l)
+                })
             } else {
                 None
             };
+            let af = lens.as_ref().map(|l| Mutex::new(AfSweep::new(Arc::clone(l))));
             let sink = appsink(move |w, h, data| {
                 if let Some(af) = &af {
                     if let Ok(mut g) = af.try_lock() {
@@ -506,7 +536,7 @@ mod real {
                 gst::Element::link_many([&src, &pconv, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             }
             pipe.set_state(gst::State::Playing).map_err(|e| format!("camera did not start: {e}"))?;
-            Ok(Preview { pipe, recording, started: Instant::now() })
+            Ok(Preview { pipe, _lens: lens, recording, started: Instant::now() })
         }
 
         pub fn elapsed(&self) -> Duration {
@@ -550,9 +580,15 @@ mod real {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
-            if !cam.front && find_lens_dev().is_some() {
-                set_lens_focus(LAST_FOCUS.load(Ordering::Relaxed));
-            }
+            let _lens = if !cam.front {
+                LensHandle::open().map(|l| {
+                    l.set_focus(LAST_FOCUS.load(Ordering::Relaxed));
+                    std::thread::sleep(Duration::from_millis(50));
+                    l
+                })
+            } else {
+                None
+            };
             let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1280, 960) };
             // the software ISP leaves a few columns out at the edge: try the
             // sensor's size less 8, then smaller steps

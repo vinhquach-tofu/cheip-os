@@ -101,6 +101,8 @@ pub enum ToUi {
     Scene { id: u32, layers: Vec<Layer> },
     /// A new window (an app's main window)
     Opened { id: u32, app_id: String, title: String },
+    /// A window set or updated its xdg_toplevel app_id after creation (e.g. Waydroid dialogs)
+    AppId { id: u32, app_id: String },
     Title { id: u32, title: String },
     /// A new picture of the window: RGBA, premultiplied, w x h pixels, in
     /// the buffer type the shell's image takes (no copy on the UI side)
@@ -503,6 +505,11 @@ impl XdgShellHandler for State {
             with_states(surface.wl_surface(), |s| {
                 smithay::wayland::compositor::send_surface_state(surface.wl_surface(), s, 1, Transform::Normal);
             });
+        }
+        if !app_id.is_empty() {
+            if let Some(id) = self.wins.iter().find(|w| w.top == surface).map(|w| w.id) {
+                (self.ui)(ToUi::AppId { id, app_id });
+            }
         }
     }
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {

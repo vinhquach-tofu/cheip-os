@@ -91,13 +91,20 @@ start_pre() {
 		done
 		f=/sys/class/power_supply/smbb-bif/current_max
 		[ -w "$f" ] && [ "$(cat "$f" 2>/dev/null)" != 1000000 ] && echo 1000000 > "$f"
-		for p in /sys/class/power_supply/smbb-*; do
-			echo "$(basename "$p"): limit $(cat "$p"/charge_control_limit 2>/dev/null) max $(cat "$p"/current_max 2>/dev/null) status $(cat "$p"/status 2>/dev/null) health $(cat "$p"/health 2>/dev/null) type $(cat "$p"/charge_type 2>/dev/null) online $(cat "$p"/online 2>/dev/null)"
-		done > /var/log/cheip-charger.txt
-		# Stop voltage really in use (the PMIC clamps it to its safe limit) and
-		# the charger driver's own messages
-		echo "stop voltage $(cat /sys/class/power_supply/smbb-bif/voltage_max 2>/dev/null) uV, present $(cat /sys/class/power_supply/smbb-bif/present 2>/dev/null)" >> /var/log/cheip-charger.txt
-		dmesg 2>/dev/null | grep -i smbb | tail -n 3 | cut -c1-110 >> /var/log/cheip-charger.txt
+		if ls -d /sys/class/power_supply/smbb-* >/dev/null 2>&1; then
+			for p in /sys/class/power_supply/smbb-*; do
+				echo "$(basename "$p"): limit $(cat "$p"/charge_control_limit 2>/dev/null) max $(cat "$p"/current_max 2>/dev/null) status $(cat "$p"/status 2>/dev/null) health $(cat "$p"/health 2>/dev/null) type $(cat "$p"/charge_type 2>/dev/null) online $(cat "$p"/online 2>/dev/null)"
+			done > /var/log/cheip-charger.txt
+			# Stop voltage really in use (the PMIC clamps it to its safe limit) and
+			# the charger driver's own messages
+			echo "stop voltage $(cat /sys/class/power_supply/smbb-bif/voltage_max 2>/dev/null) uV, present $(cat /sys/class/power_supply/smbb-bif/present 2>/dev/null)" >> /var/log/cheip-charger.txt
+			dmesg 2>/dev/null | grep -i smbb | tail -n 3 | cut -c1-110 >> /var/log/cheip-charger.txt
+		else
+			for p in /sys/class/power_supply/*; do
+				[ -d "$p" ] || continue
+				echo "$(basename "$p"): type $(cat "$p"/type 2>/dev/null) status $(cat "$p"/status 2>/dev/null) cap $(cat "$p"/capacity 2>/dev/null)% curr $(cat "$p"/current_now 2>/dev/null)uA volt $(cat "$p"/voltage_now 2>/dev/null)uV online $(cat "$p"/online 2>/dev/null) temp $(cat "$p"/temp 2>/dev/null)"
+			done > /var/log/cheip-charger.txt
+		fi
 		# (No register dump here: reading the regmap "registers" file reads every
 		# PMIC address over SPMI, floods the kernel log and stalls the phone)
 		# screen off: once a minute (fewer wakeups, the CPU can rest)

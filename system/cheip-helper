@@ -695,10 +695,21 @@ case "${1:-}" in
 		# power in BlueZ. 0.6.10 called rfkill as the user: it failed in
 		# silence and the switch went back off
 		case "${2:-}" in
-			on) rfkill unblock bluetooth; sleep 0.5; timeout 8 bluetoothctl power on >/dev/null 2>&1
+			on) modprobe hidp 2>/dev/null || true
+				rfkill unblock bluetooth
+				i=0; while [ $i -lt 10 ]; do
+					rfkill list bluetooth 2>/dev/null | grep -q 'Soft blocked: no' && break
+					sleep 0.2; i=$((i + 1))
+				done
+				sleep 0.3
+				timeout 8 bluetoothctl power on >/dev/null 2>&1 || true
+				timeout 6 bluetoothctl pairable on >/dev/null 2>&1 || true
+				# BlueZ 5.88 keeps Connectable=false until Discoverable or bonded;
+				# enabling discoverable (uses DiscoverableTimeout) allows pairing & incoming connections.
+				timeout 6 bluetoothctl discoverable on >/dev/null 2>&1 || true
 				# the name chosen in Settings > About
-				[ -s /var/lib/cheip/devname ] && timeout 6 bluetoothctl system-alias "$(head -n 1 /var/lib/cheip/devname)" >/dev/null 2>&1 ;;
-			off) timeout 8 bluetoothctl power off >/dev/null 2>&1; rfkill block bluetooth ;;
+				[ -s /var/lib/cheip/devname ] && timeout 6 bluetoothctl system-alias "$(head -n 1 /var/lib/cheip/devname)" >/dev/null 2>&1 || true ;;
+			off) timeout 8 bluetoothctl power off >/dev/null 2>&1 || true; rfkill block bluetooth ;;
 			*) echo "uso: bt on|off" >&2; exit 2 ;;
 		esac
 		;;
@@ -967,9 +978,14 @@ PY
 		# only exist for the policy once boost is 1. Global switch and the
 		# per policy one of newer kernels
 		bv=0; [ -e /var/lib/cheip/oc ] && bv=1
-		[ -w $B ] && echo $bv > $B 2>/dev/null || true
+		# Only write boost when it differs and boost steps exist (avoids kernel log spam on SoCs without turbo OPP)
+		if [ -w $B ] && [ "$(cat $B 2>/dev/null || true)" != "$bv" ]; then
+			if [ "$bv" = 1 ] || grep -qs '[0-9]' /sys/devices/system/cpu/cpufreq/policy*/scaling_boost_frequencies 2>/dev/null; then
+				echo $bv > $B 2>/dev/null || true
+			fi
+		fi
 		for f in /sys/devices/system/cpu/cpufreq/policy*/boost; do
-			[ -w "$f" ] && echo $bv > "$f" 2>/dev/null || true
+			[ -w "$f" ] && [ "$(cat "$f" 2>/dev/null || true)" != "$bv" ] && echo $bv > "$f" 2>/dev/null || true
 		done
 		# Every phone its own numbers: each CPU cluster (cpufreq policy) is
 		# capped at a share of its own top speed, so the 735's 787 MHz and

@@ -1525,19 +1525,26 @@ pub fn bt_devices() -> Vec<BtDev> {
 }
 
 pub fn bt_scan(secs: u32) {
+    let _ = btctl(&["power", "on"]);
     let _ = btctl(&["pairable", "on"]);
+    let _ = btctl(&["discoverable", "on"]);
     let t = secs.to_string();
     let _ = btctl(&["--timeout", &t, "scan", "on"]);
 }
 
 /// Pair (no PIN, like headphones and speakers), trust and connect
 pub fn bt_pair(mac: &str) -> Result<(), String> {
+    let _ = btctl(&["power", "on"]);
     let _ = btctl(&["pairable", "on"]);
     let out = btctl(&["--agent", "NoInputNoOutput", "--timeout", "25", "pair", mac]);
     if !out.contains("Pairing successful") && !out.contains("AlreadyExists") && !btctl(&["info", mac]).contains("Paired: yes") {
         return Err("Pairing failed: put the device in pairing mode".into());
     }
     let _ = btctl(&["trust", mac]);
+    if bt_connect(mac).is_ok() {
+        return Ok(());
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
     bt_connect(mac)
 }
 

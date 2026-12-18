@@ -137,46 +137,31 @@ if [ ! -f /etc/udev/rules.d/61-gtolte-accel.rules ]; then
 	udevadm trigger --subsystem-match=iio 2>/dev/null || true
 fi
 
-# Ensure neutral SoftISP tuning for hi846 rear & gc2375h front (removes green IMX355 CCM bias)
+# Ensure neutral fast SoftISP tuning for hi846 rear & gc2375h front:
+# - Both sensors output a 10-bit black pedestal of 64 (= 4096 in 16-bit);
+#   missing blackLevel on gc2375h caused washed-out gray front camera images.
+# - Omit uncalibrated CCM so CPU SoftISP runs at full 30 fps without green cast.
 if [ -d /usr/share/libcamera/ipa/softisp ]; then
-	cat > /usr/share/libcamera/ipa/softisp/hi846.yaml <<-'EOF'
-	# SPDX-License-Identifier: CC0-1.0
-	%YAML 1.1
-	---
-	version: 1
-	algorithms:
-	  - BlackLevel:
-	      blackLevel: 4096
-	  - Awb:
-	  - Ccm:
-	      ccms:
-	        - ct: 4500
-	          ccm: [ 1.12, -0.08, -0.04,
-	                -0.05,  0.94, -0.05,
-	                -0.04, -0.08,  1.12 ]
-	  - Adjust:
-	  - Agc:
-	...
-	EOF
-	cat > /usr/share/libcamera/ipa/softisp/gc2375h.yaml <<-'EOF'
-	# SPDX-License-Identifier: CC0-1.0
-	%YAML 1.1
-	---
-	version: 1
-	algorithms:
-	  - BlackLevel:
-	  - Awb:
-	  - Ccm:
-	      ccms:
-	        - ct: 4500
-	          ccm: [ 1.12, -0.08, -0.04,
-	                -0.05,  0.94, -0.05,
-	                -0.04, -0.08,  1.12 ]
-	  - Adjust:
-	  - Agc:
-	...
-	EOF
+	for _s in hi846 gc2375h; do
+		cat > "/usr/share/libcamera/ipa/softisp/${_s}.yaml" <<-'EOF'
+		# SPDX-License-Identifier: CC0-1.0
+		%YAML 1.1
+		---
+		version: 1
+		algorithms:
+		  - BlackLevel:
+		      blackLevel: 4096
+		  - Awb:
+		  - Adjust:
+		  - Agc:
+		...
+		EOF
+	done
 fi
+
+# Ensure Bluetooth HID module & bluealsa state directory are ready
+modprobe hidp 2>/dev/null || true
+mkdir -p /usr/var/lib/bluealsa 2>/dev/null || true
 
 # Initialize ALSA UCM speaker + internal microphone routing in the background once QDSP6 registers card0
 if command -v alsaucm >/dev/null 2>&1; then
