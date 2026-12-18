@@ -2,7 +2,7 @@
 _flavor="samsung-gtolte"
 pkgname="linux-$_flavor"
 pkgver=7.2.8
-pkgrel=0
+pkgrel=1
 pkgdesc="Mainline Linux 7.2.8 kernel for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
 arch="aarch64"
 _carch="arm64"
@@ -34,6 +34,8 @@ source="
 	panel-samsung-gtowifi-jd9367-txd.c
 	0001-drm-panel-add-samsung-gtowifi-jd9367-txd.patch
 	0003-PM-QoS-gtolte-hold-2000us-runtime-cpu-latency.patch
+	0004-media-i2c-hi846-fix-4lane-and-powerup.patch
+	0005-media-qcom-camss-bind-subdevs-independently.patch
 	gtolte-cheip.config
 "
 builddir="$srcdir/linux_msm89x7-$_commit"
@@ -43,8 +45,9 @@ prepare() {
 		"$builddir"/drivers/gpu/drm/panel/msm89x7-generated/panel-samsung-gtowifi-jd9367-txd.c
 	default_prepare
 
-	# Generate SM-T295 (gtolte) DTBs for BOTH panel variants (JD9367 TXD and ILI9881C LD)
-	# with lk2nd ramoops@bff80000 and venus_mem enabled.
+	# Generate SM-T295 (gtolte) DTBs for BOTH panel variants (ILI9881C LD and JD9367 TXD)
+	# with lk2nd ramoops@bff80000, venus_mem enabled, and SK Hynix HI-846 + DW9714 rear camera
+	# (plus an ili9881c-gc8034 DTB for GC8034 units).
 	python3 - "$builddir/arch/arm64/boot/dts/qcom" << 'PY'
 import os, re, sys
 
@@ -90,19 +93,78 @@ if "&venus_mem" not in base:
         1,
     )
 
-# Variant 1: ILI9881C LD (upstream panel compatible)
 assert '"samsung,gtowifi-ili9881c-ld"' in base, "Missing ili9881c panel compatible"
-with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c.dts"), "w") as f:
+
+# Keep GC8034 variant (ILI9881C panel + GC8034 rear camera)
+with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c-gc8034.dts"), "w") as f:
     f.write(base)
 
-# Variant 2: JD9367 TXD
-jd = base.replace('"samsung,gtowifi-ili9881c-ld"', '"samsung,gtowifi-jd9367-txd"', 1)
+# Patch &cci_i2c0 for SK Hynix HI-846 (0x20) + DW9714 VCM (0x0c) rear camera
+cci_hi846 = """&cci_i2c0 {
+\t/* Rear camera module: SK Hynix HI-846 at 0x20 with DW9714 VCM at 0x0c */
+\trear_lens: lens@c {
+\t\tcompatible = "dongwoon,dw9714";
+\t\treg = <0x0c>;
+
+\t\t/* Vendor cam_vaf */
+\t\tvcc-supply = <&pm8953_l17>;
+\t};
+
+\tcamera-sensor@20 {
+\t\tcompatible = "hynix,hi846";
+\t\treg = <0x20>;
+
+\t\tlens-focus = <&rear_lens>;
+
+\t\tclocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+\t\tassigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+\t\tassigned-clock-rates = <24000000>;
+
+\t\treset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+\t\tshutdown-gpios = <&tlmm 20 GPIO_ACTIVE_LOW>;
+
+\t\tvdda-supply = <&pm8953_l22>;
+\t\tvddio-supply = <&pm8953_l6>;
+\t\tvddd-supply = <&pm8953_l3>;
+
+\t\tpinctrl-0 = <&cam_rear_default>, <&camss_mclk0_default>;
+\t\tpinctrl-names = "default";
+
+\t\torientation = <1>;
+\t\t/* Vendor mount angle 90 is clockwise, this property is counter-clockwise */
+\t\trotation = <270>;
+
+\t\tport {
+\t\t\trear_cam_ep: endpoint {
+\t\t\t\tdata-lanes = <1 2 3 4>;
+\t\t\t\tlink-frequencies = /bits/ 64 <80000000 200000000>;
+\t\t\t\tremote-endpoint = <&csiphy0_ep>;
+\t\t\t};
+\t\t};
+\t};
+};"""
+
+hi846_dts, n_cam = re.subn(
+    r'&cci_i2c0\s*\{.*?\n\};\n(?=\n&cci_i2c1)',
+    cci_hi846 + "\n",
+    base,
+    count=1,
+    flags=re.S,
+)
+assert n_cam == 1, f"Failed to patch cci_i2c0 for hi846 (matched {n_cam})"
+
+# Variant 1: ILI9881C LD + HI-846 (default SM-T295)
+with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c.dts"), "w") as f:
+    f.write(hi846_dts)
+
+# Variant 2: JD9367 TXD + HI-846
+jd = hi846_dts.replace('"samsung,gtowifi-ili9881c-ld"', '"samsung,gtowifi-jd9367-txd"', 1)
 with open(os.path.join(qcom, "sdm429-samsung-gtolte-jd9367.dts"), "w") as f:
     f.write(jd)
 
-# Default sdm429-samsung-gtolte.dts (ILI9881C; both variants are packaged)
+# Default sdm429-samsung-gtolte.dts (ILI9881C + HI-846)
 with open(os.path.join(qcom, "sdm429-samsung-gtolte.dts"), "w") as f:
-    f.write(base)
+    f.write(hi846_dts)
 
 mk_path = os.path.join(qcom, "Makefile")
 mk = open(mk_path, "r").read()
@@ -110,6 +172,7 @@ add = (
     "\ndtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte.dtb\n"
     "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-jd9367.dtb\n"
     "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-ili9881c.dtb\n"
+    "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-ili9881c-gc8034.dtb\n"
 )
 if "sdm429-samsung-gtolte.dtb" not in mk:
     open(mk_path, "w").write(mk + add)
@@ -129,6 +192,7 @@ build() {
 		qcom/sdm429-samsung-gtolte.dtb \
 		qcom/sdm429-samsung-gtolte-jd9367.dtb \
 		qcom/sdm429-samsung-gtolte-ili9881c.dtb \
+		qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb \
 		modules
 }
 
@@ -142,6 +206,8 @@ package() {
 		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb
 	install -Dm644 "$builddir"/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte-ili9881c.dtb \
 		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb
+	install -Dm644 "$builddir"/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb \
+		"$pkgdir"/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb
 	make -C "$builddir" -j"$(nproc)" modules_install \
 		ARCH="$_carch" \
 		INSTALL_MOD_PATH="$pkgdir" \

@@ -259,6 +259,12 @@ mod real {
         gst::Caps::builder("video/x-raw").field("format", "RGBA").field("width", w as i32).field("height", h as i32).build()
     }
 
+    fn preview_caps() -> gst::Caps {
+        "video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];video/x-raw,format=RGBA"
+            .parse()
+            .unwrap_or_else(|_| gst::Caps::builder("video/x-raw").field("format", "RGBA").build())
+    }
+
     fn appsink<F>(on_frame: F) -> gst_app::AppSink
     where
         F: Fn(u32, u32, Vec<u8>) + Send + Sync + 'static,
@@ -309,12 +315,13 @@ mod real {
             }
             let pipe = gst::Pipeline::new();
             let src = source(cam)?;
+            let pconv = make("videoconvert")?;
             let caps = make("capsfilter")?;
-            caps.set_property("caps", rgba_caps(1280, 960));
+            caps.set_property("caps", preview_caps());
             let flip = make("videoflip")?;
             flip.set_property_from_str("method", flip_method(rot, mirror));
             let sink = appsink(on_frame);
-            pipe.add_many([&src, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+            pipe.add_many([&src, &pconv, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             let recording = rec.is_some();
             if let Some(r) = rec {
                 let tee = make("tee")?;
@@ -338,7 +345,7 @@ mod real {
                 let file = make("filesink")?;
                 file.set_property("location", r.path.to_string_lossy().to_string());
                 pipe.add_many([&tee, &q1, &q2, &vflip, &conv, &i420, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
-                gst::Element::link_many([&src, &caps, &tee]).map_err(|e| e.to_string())?;
+                gst::Element::link_many([&src, &pconv, &caps, &tee]).map_err(|e| e.to_string())?;
                 gst::Element::link_many([&tee, &q1, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
                 gst::Element::link_many([&tee, &q2, &vflip, &conv, &i420, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
                 mux.link(&file).map_err(|e| e.to_string())?;
@@ -354,7 +361,7 @@ mod real {
                     gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, &mux]).map_err(|e| e.to_string())?;
                 }
             } else {
-                gst::Element::link_many([&src, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                gst::Element::link_many([&src, &pconv, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             }
             pipe.set_state(gst::State::Playing).map_err(|e| format!("camera did not start: {e}"))?;
             Ok(Preview { pipe, recording, started: Instant::now() })
@@ -405,7 +412,13 @@ mod real {
             // the software ISP leaves a few columns out at the edge: try the
             // sensor's size less 8, then smaller steps
             let mut last_err = String::new();
-            for (w, h) in [((mw - 8) & !3, mh & !1), ((mw - 16) & !3, (mh - 8) & !1), (mw / 2 & !3, mh / 2 & !1)] {
+            for (w, h) in [
+                (mw.saturating_sub(4) & !3, mh.saturating_sub(4) & !1),
+                (mw.saturating_sub(8) & !3, mh & !1),
+                (mw.saturating_sub(16) & !3, mh.saturating_sub(8) & !1),
+                ((mw / 2) & !3, (mh / 2) & !1),
+                (0, 0),
+            ] {
                 match Self::try_size(cam, w, h, settle) {
                     Ok(f) => return Ok(f),
                     Err(e) => last_err = e,
@@ -417,11 +430,17 @@ mod real {
         fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
             let src = source(cam)?;
+            let conv = make("videoconvert")?;
             let caps = make("capsfilter")?;
-            caps.set_property("caps", rgba_caps(w, h));
+            let c = if w > 0 && h > 0 {
+                rgba_caps(w, h)
+            } else {
+                gst::Caps::builder("video/x-raw").field("format", "RGBA").build()
+            };
+            caps.set_property("caps", c);
             let sink = gst_app::AppSink::builder().max_buffers(2).drop(true).sync(false).build();
-            pipe.add_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
-            gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+            pipe.add_many([&src, &conv, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+            gst::Element::link_many([&src, &conv, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             let stop = |p: &gst::Pipeline| {
                 let _ = p.set_state(gst::State::Null);
             };

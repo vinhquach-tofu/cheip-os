@@ -172,7 +172,7 @@ jobs:
           INITFS_NORM="$BDIR/initramfs-norm"
           DTB_JD="$BDIR/sdm429-samsung-gtolte-jd9367.dtb"
           DTB_ILI="$BDIR/sdm429-samsung-gtolte-ili9881c.dtb"
-          CMDLINE="console=tty0 loglevel=4 clk_ignore_unused pd_ignore_unused"
+          CMDLINE="console=tty0 loglevel=4"
 
           # Pure Python Android boot image v0 packer (avoids Ubuntu 24.04 broken /usr/bin/mkbootimg gki bug)
           cat > /tmp/mkbootimg_v0.py << 'PY'

@@ -1,0 +1,75 @@
+#!/bin/sh
+# Suspend-to-idle (s2idle -> RPM system power collapse / XO shutdown) for
+# Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295, samsung-gtolte).
+#
+#   cheip-sleep SECONDS      sleep at most SECONDS (0: no limit), if nothing
+#                            below needs the tablet awake. Run as root.
+#
+# Wakes: power button (pm8953_pon), USB plug/unplug (pmi632), RTC alarm.
+# /var/lib/cheip/no-sleep       never sleep
+# /var/lib/cheip/sleep-plugged  sleep even with a cable in (testing)
+LOG=/var/log/cheip-sleep.log
+RTC=/sys/class/rtc/rtc0
+secs=${1:-}
+case "$secs" in ""|*[!0-9]*) echo "usage: cheip-sleep SECONDS" >&2; exit 2 ;; esac
+
+note() {
+	[ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -lt 200000 ] || : > "$LOG"
+	echo "$(date '+%F %T') $*" >> "$LOG"
+}
+
+no() {
+	echo "$*"
+	[ "$(cat /run/cheip-sleep-why 2>/dev/null)" = "$*" ] || { echo "$*" > /run/cheip-sleep-why; note "awake: $*"; }
+	exit 3
+}
+
+[ ! -e /var/lib/cheip/no-sleep ] || no "switched off (/var/lib/cheip/no-sleep)"
+
+count=$(timeout 5 cat /sys/power/wakeup_count 2>/dev/null) || no "a wake-up event is being handled"
+
+# Screen on again since the shell asked
+for f in /sys/class/backlight/*/bl_power; do
+	[ ! -e "$f" ] || [ "$(cat "$f" 2>/dev/null)" != 0 ] || no "the screen is on"
+done
+
+# On a cable (charger or PC USB SSH): stay awake unless explicitly overridden
+if [ ! -e /var/lib/cheip/sleep-plugged ]; then
+	charger=
+	for p in /sys/class/power_supply/*; do
+		[ "$(cat "$p/type" 2>/dev/null)" != Battery ] || continue
+		[ -r "$p/online" ] || continue
+		charger=1
+		[ "$(cat "$p/online" 2>/dev/null)" = 0 ] || no "plugged in"
+	done
+	[ -n "$charger" ] || no "no charger driver, cannot tell if plugged in"
+fi
+
+# Anything playing or recording
+! grep -qs RUNNING /proc/asound/card*/pcm*/sub*/status 2>/dev/null || no "sound is playing or recording"
+
+# Flashlight on
+for f in /sys/class/leds/*flash*/brightness /sys/class/leds/*torch*/brightness; do
+	[ ! -e "$f" ] || [ "$(cat "$f" 2>/dev/null)" = 0 ] || no "the flashlight is on"
+done
+
+# Installing or updating
+! pidof apk >/dev/null 2>&1 || no "packages are being installed"
+
+echo 0 > "$RTC/wakealarm" 2>/dev/null || true
+if [ "$secs" -gt 0 ]; then
+	echo "+$secs" > "$RTC/wakealarm" 2>/dev/null || no "cannot set the wake-up alarm"
+fi
+
+echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm" 2>/dev/null || true; no "a wake-up event just came"; }
+rm -f /run/cheip-sleep-why
+before=$(cat "$RTC/since_epoch" 2>/dev/null || echo 0)
+note "sleeping (at most ${secs} s)"
+sync
+echo freeze > /sys/power/state
+status=$?
+after=$(cat "$RTC/since_epoch" 2>/dev/null || echo "$before")
+slept=$((after - before))
+echo 0 > "$RTC/wakealarm" 2>/dev/null || true
+note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/pmi632-battery/capacity 2>/dev/null || echo ?)%"
+exit $status

@@ -883,6 +883,9 @@ pub fn radio(kind: &str, on: bool) {
         }
         "wwan" => {
             std::thread::spawn(move || {
+                if !has_cell() {
+                    return;
+                }
                 run("nmcli", &["radio", "wwan", if on { "on" } else { "off" }]);
                 if on {
                     // the mobile connection with the operator's APN, made once
@@ -1245,11 +1248,19 @@ pub fn wifi_autoconnect() {
     }
 }
 
-/// A fresh scan only while not connected: the Lumia firmware cannot scan
-/// off channel while associated (that hung the whole phone), so when
-/// connected the list is NetworkManager's last one
+/// Lumia MSM8x26 wcnss firmware cannot scan off-channel while associated
+fn is_lumia_wcnss() -> bool {
+    fs::read("/proc/device-tree/compatible")
+        .map(|b| {
+            let s = String::from_utf8_lossy(&b);
+            s.contains("qcom,msm8226") || s.contains("qcom,msm8926")
+        })
+        .unwrap_or(false)
+}
+
+/// Fresh Wi-Fi scan; only skip active rescan when connected on Lumia MSM8x26
 pub fn wifi_scan() -> Vec<WifiNet> {
-    let rescan = if wifi_connected() { "no" } else { "yes" };
+    let rescan = if wifi_connected() && is_lumia_wcnss() { "no" } else { "yes" };
     Command::new("nmcli")
         .args(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", rescan])
         .output()

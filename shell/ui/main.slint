@@ -389,7 +389,7 @@ export component AppWindow inherits Window {
     // Bordo alto: i Controlli scendono seguendo il dito
     // (no pull-down in Detox: notifications and tiles wait until it ends)
     if root.unlocked && !Shell.controls-open && !DetoxG.active: TouchArea {
-        y: 0; height: 28px;
+        y: 0; height: 36px;
         moved => {
             // Lite: no finger-following (each frame is a full redraw on one core), open at once
             if (Theme.lite) {
@@ -400,7 +400,13 @@ export component AppWindow inherits Window {
         }
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                if (Shell.controls-drag > 110px) { Shell.controls-open = true; }
+                if (Shell.controls-drag > 110px) {
+                    Shell.controls-open = true;
+                } else if (ev.kind == PointerEventKind.up
+                           && abs(self.mouse-y - self.pressed-y) < 16px
+                           && abs(self.mouse-x - self.pressed-x) < 20px) {
+                    Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
                 Shell.controls-drag = 0px;
             }
         }
@@ -1030,10 +1036,18 @@ export component AppWindow inherits Window {
         TouchArea { }
     }
 
-    // Screen off: everything black, swallows touches until the power key is pressed again
+    // Screen off: everything black, swallows touches until the power key or double-tap wakes it
     if Shell.screen-off: Rectangle {
         background: black;
-        TouchArea { }
+        TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.up
+                    && abs(self.mouse-y - self.pressed-y) < 28px
+                    && abs(self.mouse-x - self.pressed-x) < 28px) {
+                    Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
     }
 
     // Boot animation on top of everything, removes itself when done

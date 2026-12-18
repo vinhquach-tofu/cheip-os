@@ -392,7 +392,12 @@ export component LockScreen inherits Rectangle {
     Wallpaper { dim: (Style.wp-light ? 0 : 0.18) + 0.4 * root.p; }
 
     ta := TouchArea {
-        clicked => { root.peek = -1; }
+        clicked => {
+            root.peek = -1;
+            if (abs(self.mouse-y - self.pressed-y) < 16px && abs(self.mouse-x - self.pressed-x) < 16px) {
+                Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-y - self.mouse-y > 100px) {
                 root.unlock();
@@ -967,10 +972,15 @@ export component HomeScreen inherits Rectangle {
         }
     }
 
-    // Long press anywhere empty: edit the home (apps, widgets, dock)
+    // Long press anywhere empty: edit the home (apps, widgets, dock); double-tap sleeps
     bg-touch := TouchArea {
         y: 40px; height: root.dock-y - 40px;
-        clicked => { if (Shell.edit-mode) { Shell.edit-mode = false; } }
+        clicked => {
+            if (Shell.edit-mode) { Shell.edit-mode = false; }
+            else if (abs(self.mouse-y - self.pressed-y) < 16px && abs(self.mouse-x - self.pressed-x) < 16px) {
+                Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
     Timer {
         interval: 450ms;
@@ -1160,6 +1170,8 @@ export component HomeScreen inherits Rectangle {
                                 grid.absolute-position.y + root.slot-y(root.press-index), root.icon);
                         } else if (root.press-index < 0 && Shell.edit-mode) {
                             Shell.edit-mode = false;
+                        } else if (root.press-index < 0 && !Shell.edit-mode) {
+                            Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }
                     }
                     root.press-index = -1;

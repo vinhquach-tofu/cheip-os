@@ -1,0 +1,205 @@
+name: Build Linux 7.2.8 Kernel (SM-T295 gtolte)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  kernel-gtolte:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross-compile toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev device-tree-compiler zstd python3 xz-utils
+
+      - name: Fetch linux_msm89x7 source
+        run: |
+          COMMIT="bfc65082a3642a2f1448e942e573fea4f51518d9"
+          mkdir -p ksrc
+          git init -q ksrc
+          git -C ksrc remote add origin https://github.com/yarons/linux_msm89x7.git
+          git -C ksrc fetch --depth 1 origin "$COMMIT"
+          git -C ksrc checkout -q FETCH_HEAD
+
+      - name: Apply gtolte patches and generate DTS variants
+        run: |
+          set -e
+          cp devices/samsung-gtolte/kernel/panel-samsung-gtowifi-jd9367-txd.c \
+            ksrc/drivers/gpu/drm/panel/msm89x7-generated/panel-samsung-gtowifi-jd9367-txd.c
+          for p in devices/samsung-gtolte/kernel/*.patch; do
+            echo "Applying $p"
+            patch -d ksrc -p1 < "$p"
+          done
+
+          python3 - ksrc/arch/arm64/boot/dts/qcom << 'PY'
+          import os, re, sys
+
+          qcom = sys.argv[1]
+          base = open(os.path.join(qcom, "sdm429-samsung-gtowifi.dts"), "r").read()
+
+          base = base.replace(
+              'model = "Samsung Galaxy Tab A 8.0 (2019)";',
+              'model = "Samsung Galaxy Tab A 8.0 (2019) LTE";',
+              1,
+          )
+          base = base.replace(
+              'compatible = "samsung,gtowifi", "qcom,sdm429";',
+              'compatible = "samsung,gtolte", "samsung,gtowifi", "qcom,sdm429";',
+              1,
+          )
+
+          ramoops_new = """\t\t/* Match lk2nd ramoops layout (0xbff80000, 32x8KiB dump + 256KiB console) */
+          \t\tramoops@bff80000 {
+          \t\t\tcompatible = "ramoops";
+          \t\t\treg = <0x0 0xbff80000 0x0 0x80000>;
+          \t\t\trecord-size = <0x2000>;
+          \t\t\tconsole-size = <0x40000>;
+          \t\t\tftrace-size = <0x0>;
+          \t\t\tpmsg-size = <0x0>;
+          \t\t};"""
+          base, n_ram = re.subn(
+              r'\s*/\* Same layout as the vendor kernel.*?\n\s*ramoops@92100000\s*\{[^}]*\};',
+              "\n" + ramoops_new,
+              base,
+              count=1,
+              flags=re.S,
+          )
+          assert n_ram == 1, f"Failed to patch ramoops node (matched {n_ram})"
+
+          if "&venus_mem" not in base:
+              base = base.replace(
+                  "&xo_board {",
+                  "&venus_mem {\n\tstatus = \"okay\";\n};\n\n&xo_board {",
+                  1,
+              )
+
+          assert '"samsung,gtowifi-ili9881c-ld"' in base
+
+          with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c-gc8034.dts"), "w") as f:
+              f.write(base)
+
+          cci_hi846 = """&cci_i2c0 {
+          \t/* Rear camera module: SK Hynix HI-846 at 0x20 with DW9714 VCM at 0x0c */
+          \trear_lens: lens@c {
+          \t\tcompatible = "dongwoon,dw9714";
+          \t\treg = <0x0c>;
+
+          \t\t/* Vendor cam_vaf */
+          \t\tvcc-supply = <&pm8953_l17>;
+          \t};
+
+          \tcamera-sensor@20 {
+          \t\tcompatible = "hynix,hi846";
+          \t\treg = <0x20>;
+
+          \t\tlens-focus = <&rear_lens>;
+
+          \t\tclocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+          \t\tassigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+          \t\tassigned-clock-rates = <24000000>;
+
+          \t\treset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+          \t\tshutdown-gpios = <&tlmm 20 GPIO_ACTIVE_LOW>;
+
+          \t\tvdda-supply = <&pm8953_l22>;
+          \t\tvddio-supply = <&pm8953_l6>;
+          \t\tvddd-supply = <&pm8953_l3>;
+
+          \t\tpinctrl-0 = <&cam_rear_default>, <&camss_mclk0_default>;
+          \t\tpinctrl-names = "default";
+
+          \t\torientation = <1>;
+          \t\t/* Vendor mount angle 90 is clockwise, this property is counter-clockwise */
+          \t\trotation = <270>;
+
+          \t\tport {
+          \t\t\trear_cam_ep: endpoint {
+          \t\t\t\tdata-lanes = <1 2 3 4>;
+          \t\t\t\tlink-frequencies = /bits/ 64 <80000000 200000000>;
+          \t\t\t\tremote-endpoint = <&csiphy0_ep>;
+          \t\t\t};
+          \t\t};
+          \t};
+          };"""
+
+          hi846_dts, n_cam = re.subn(
+              r'&cci_i2c0\s*\{.*?\n\};\n(?=\n&cci_i2c1)',
+              cci_hi846 + "\n",
+              base,
+              count=1,
+              flags=re.S,
+          )
+          assert n_cam == 1, f"Failed to patch cci_i2c0 (matched {n_cam})"
+
+          with open(os.path.join(qcom, "sdm429-samsung-gtolte-ili9881c.dts"), "w") as f:
+              f.write(hi846_dts)
+          jd = hi846_dts.replace('"samsung,gtowifi-ili9881c-ld"', '"samsung,gtowifi-jd9367-txd"', 1)
+          with open(os.path.join(qcom, "sdm429-samsung-gtolte-jd9367.dts"), "w") as f:
+              f.write(jd)
+          with open(os.path.join(qcom, "sdm429-samsung-gtolte.dts"), "w") as f:
+              f.write(hi846_dts)
+
+          mk_path = os.path.join(qcom, "Makefile")
+          mk = open(mk_path, "r").read()
+          add = (
+              "\ndtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte.dtb\n"
+              "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-jd9367.dtb\n"
+              "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-ili9881c.dtb\n"
+              "dtb-$(CONFIG_ARCH_QCOM) += sdm429-samsung-gtolte-ili9881c-gc8034.dtb\n"
+          )
+          if "sdm429-samsung-gtolte.dtb" not in mk:
+              open(mk_path, "w").write(mk + add)
+          print("DTS variants generated cleanly")
+          PY
+
+      - name: Configure and compile kernel + DTBs + modules
+        run: |
+          set -e
+          cp devices/samsung-gtolte/kernel/gtolte-cheip.config ksrc/arch/arm64/configs/gtolte_cheip.config
+          make -C ksrc ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig pmos.config gtolte_cheip.config
+          make -C ksrc ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -E "CONFIG_VIDEO_HI846=|CONFIG_VIDEO_DW9714=|CONFIG_VIDEO_GC2375H=|CONFIG_VIDEO_GC8034=|CONFIG_VIDEO_QCOM_CAMSS=" ksrc/.config
+          make -C ksrc -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_VERSION="2-samsung-gtolte" \
+            Image Image.gz \
+            qcom/sdm429-samsung-gtolte.dtb \
+            qcom/sdm429-samsung-gtolte-jd9367.dtb \
+            qcom/sdm429-samsung-gtolte-ili9881c.dtb \
+            qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb \
+            modules
+
+      - name: Package kernel tarball
+        run: |
+          set -e
+          mkdir -p out/boot/dtbs/qcom
+          cp ksrc/arch/arm64/boot/Image.gz out/boot/vmlinuz
+          cp ksrc/arch/arm64/boot/Image out/boot/Image
+          cp ksrc/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte*.dtb out/boot/dtbs/qcom/
+          cp ksrc/arch/arm64/boot/dts/qcom/sdm429-samsung-gtolte.dtb out/boot/sdm429-samsung-gtolte.dtb
+          make -C ksrc -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            INSTALL_MOD_PATH="$PWD/out" INSTALL_MOD_STRIP=1 modules_install
+          rm -f out/lib/modules/*/build out/lib/modules/*/source
+          tar -czf gtolte-kernel-7.2.8.tar.gz -C out .
+          ls -lh gtolte-kernel-7.2.8.tar.gz
+          sha256sum gtolte-kernel-7.2.8.tar.gz > gtolte-kernel-7.2.8.tar.gz.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gtolte-kernel-7.2.8
+          path: |
+            gtolte-kernel-7.2.8.tar.gz
+            gtolte-kernel-7.2.8.tar.gz.sha256
+          retention-days: 14
+
+      - name: Publish to GitHub Release (gtolte-dev)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view gtolte-dev >/dev/null 2>&1 || gh release create gtolte-dev --prerelease --title "Cheip OS for SM-T295 (samsung-gtolte)"
+          gh release upload gtolte-dev gtolte-kernel-7.2.8.tar.gz gtolte-kernel-7.2.8.tar.gz.sha256 --clobber

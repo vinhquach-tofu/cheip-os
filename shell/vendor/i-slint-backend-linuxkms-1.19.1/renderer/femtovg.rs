@@ -175,6 +175,8 @@ impl FemtoVGRendererAdapter {
         });
 
         eprintln!("Using FemtoVG OpenGL renderer");
+        let run = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+        let _ = std::fs::write(run.join("cheip-renderer.txt"), "femtovg\n");
 
         Ok(renderer)
     }
@@ -189,13 +191,44 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGRendererAdapt
         &self,
         rotation: RenderingRotation,
     ) -> Result<DrawOutcome, PlatformError> {
+        let t0 = std::time::Instant::now();
         let outcome = self.renderer.render_transformed(
             rotation.degrees(),
             rotation.translation_after_rotation(self.size),
             self.size,
         )?;
+        let t1 = std::time::Instant::now();
         if matches!(outcome, DrawOutcome::Success) {
             self.gbm_display.present()?;
+            #[derive(Clone, Copy, Default)]
+            struct Acc { n: u32, r: f64, p: f64, worst: f64, gap: f64, last: Option<std::time::Instant> }
+            thread_local! { static ACC: std::cell::Cell<Acc> = std::cell::Cell::new(Acc::default()); }
+            let r = (t1 - t0).as_secs_f64() * 1000.0;
+            let pr = t1.elapsed().as_secs_f64() * 1000.0;
+            ACC.with(|a| {
+                let mut v = a.get();
+                if let Some(last) = v.last {
+                    let g = (t0 - last).as_secs_f64() * 1000.0;
+                    if g < 250.0 { v.gap += g; }
+                }
+                v.last = Some(t0);
+                v.n += 1;
+                v.r += r;
+                v.p += pr;
+                v.worst = v.worst.max(r + pr);
+                if v.n >= 40 {
+                    let n = v.n as f64;
+                    let interval = if v.gap > 0.0 { v.gap / (n - 1.0) } else { 0.0 };
+                    let line = format!(
+                        "femtovg frames: render {:.1} ms, present {:.1} ms, worst {:.1} ms; cpu {:.1} ms, interval {:.1} ms\n",
+                        v.r / n, v.p / n, v.worst, v.r / n, interval
+                    );
+                    let run = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+                    let _ = std::fs::write(run.join("cheip-frames.txt"), &line);
+                    v = Acc { last: v.last, ..Acc::default() };
+                }
+                a.set(v);
+            });
         }
         Ok(outcome)
     }

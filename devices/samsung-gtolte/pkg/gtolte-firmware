@@ -1,10 +1,10 @@
 #!/bin/sh
 # Automatically extract proprietary Qualcomm firmware from this tablet's own
-# eMMC partitions (apnhlos, modem, persist) on first boot.
+# eMMC partitions (apnhlos, modem, persist) on first boot, and initialize
+# ALSA UCM audio routing on every boot once QDSP6 ADSP registers card0.
 set -e
 
 FW="/lib/firmware"
-[ -f "$FW/wcnss.mdt" ] && [ -f "$FW/adsp.mdt" ] && [ -f "$FW/wlan/prima/WCNSS_qcom_wlan_nv.bin" ] && exit 0
 
 find_part() {
 	name="$1"
@@ -25,54 +25,73 @@ find_part() {
 	return 1
 }
 
-mkdir -p "$FW/wlan/prima" "$FW/qcom/venus-4.4" "$FW/qcom/sensors"
-MNT="$(mktemp -d)"
-cleanup() {
-	umount "$MNT" 2>/dev/null || true
-	rmdir "$MNT" 2>/dev/null || true
-}
-trap cleanup EXIT
+if [ ! -f "$FW/wcnss.mdt" ] || [ ! -f "$FW/adsp.mdt" ] || [ ! -f "$FW/wlan/prima/WCNSS_qcom_wlan_nv.bin" ]; then
+	mkdir -p "$FW/wlan/prima" "$FW/qcom/venus-4.4" "$FW/qcom/sensors"
+	MNT="$(mktemp -d)"
+	cleanup() {
+		umount "$MNT" 2>/dev/null || true
+		rmdir "$MNT" 2>/dev/null || true
+	}
+	trap cleanup EXIT
 
-if PART="$(find_part apnhlos)"; then
-	if mount -o ro "$PART" "$MNT" 2>/dev/null; then
-		for f in "$MNT"/image/wcnss.* "$MNT"/image/adsp.* "$MNT"/image/venus.*; do
-			[ -e "$f" ] && cp -a "$f" "$FW/"
-		done
-		for f in "$MNT"/image/venus.*; do
-			[ -e "$f" ] && cp -a "$f" "$FW/qcom/venus-4.4/"
-		done
-		umount "$MNT"
-	fi
-fi
-
-if PART="$(find_part modem)"; then
-	if mount -o ro "$PART" "$MNT" 2>/dev/null; then
-		for f in "$MNT"/image/mba.mbn "$MNT"/image/modem.*; do
-			[ -e "$f" ] && cp -a "$f" "$FW/"
-		done
-		umount "$MNT"
-	fi
-fi
-
-if PART="$(find_part persist)"; then
-	if mount -o ro "$PART" "$MNT" 2>/dev/null; then
-		[ -f "$MNT/WCNSS_qcom_wlan_nv.bin" ] && cp -a "$MNT/WCNSS_qcom_wlan_nv.bin" "$FW/wlan/prima/"
-		[ -f "$MNT/WCNSS_wlan_dictionary.dat" ] && cp -a "$MNT/WCNSS_wlan_dictionary.dat" "$FW/wlan/prima/"
-		if [ -f "$MNT/sensors/sns.reg" ]; then
-			cp -a "$MNT/sensors/sns.reg" "$FW/qcom/sensors/sns.reg"
-			ln -sf sns.reg "$FW/qcom/sensors/sns.reg-samsung,gtolte"
-			ln -sf sns.reg "$FW/qcom/sensors/sns.reg-samsung,gtowifi"
+	if PART="$(find_part apnhlos)"; then
+		if mount -o ro "$PART" "$MNT" 2>/dev/null; then
+			for f in "$MNT"/image/wcnss.* "$MNT"/image/adsp.* "$MNT"/image/venus.*; do
+				[ -e "$f" ] && cp -a "$f" "$FW/"
+			done
+			for f in "$MNT"/image/venus.*; do
+				[ -e "$f" ] && cp -a "$f" "$FW/qcom/venus-4.4/"
+			done
+			umount "$MNT"
 		fi
-		umount "$MNT"
 	fi
+
+	if PART="$(find_part modem)"; then
+		if mount -o ro "$PART" "$MNT" 2>/dev/null; then
+			for f in "$MNT"/image/mba.mbn "$MNT"/image/modem.*; do
+				[ -e "$f" ] && cp -a "$f" "$FW/"
+			done
+			umount "$MNT"
+		fi
+	fi
+
+	if PART="$(find_part persist)"; then
+		if mount -o ro "$PART" "$MNT" 2>/dev/null; then
+			if [ -f "$MNT/WCNSS_qcom_wlan_nv_l.bin" ]; then
+				cp -a "$MNT/WCNSS_qcom_wlan_nv_l.bin" "$FW/wlan/prima/WCNSS_qcom_wlan_nv.bin"
+			elif [ -f "$MNT/WCNSS_qcom_wlan_nv.bin" ]; then
+				cp -a "$MNT/WCNSS_qcom_wlan_nv.bin" "$FW/wlan/prima/"
+			fi
+			[ -f "$MNT/WCNSS_wlan_dictionary.dat" ] && cp -a "$MNT/WCNSS_wlan_dictionary.dat" "$FW/wlan/prima/"
+			if [ -f "$MNT/sensors/sns.reg" ]; then
+				cp -a "$MNT/sensors/sns.reg" "$FW/qcom/sensors/sns.reg"
+				ln -sf sns.reg "$FW/qcom/sensors/sns.reg-samsung,gtolte"
+				ln -sf sns.reg "$FW/qcom/sensors/sns.reg-samsung,gtowifi"
+			fi
+			umount "$MNT"
+		fi
+	fi
+
+	# Trigger offline remoteprocs & udev once firmware is extracted
+	for rp in /sys/class/remoteproc/remoteproc*; do
+		[ -e "$rp/state" ] || continue
+		if [ "$(cat "$rp/state" 2>/dev/null)" = "offline" ]; then
+			echo start > "$rp/state" 2>/dev/null || true
+		fi
+	done
+	udevadm trigger --action=add --subsystem-match=platform --subsystem-match=rpmsg 2>/dev/null || true
 fi
 
-# Trigger offline remoteprocs & udev once firmware is extracted
-for rp in /sys/class/remoteproc/remoteproc*; do
-	[ -e "$rp/state" ] || continue
-	if [ "$(cat "$rp/state" 2>/dev/null)" = "offline" ]; then
-		echo start > "$rp/state" 2>/dev/null || true
-	fi
-done
-udevadm trigger --action=add --subsystem-match=platform --subsystem-match=rpmsg 2>/dev/null || true
+# Initialize ALSA UCM speaker routing in the background once QDSP6 registers card0
+if command -v alsaucm >/dev/null 2>&1; then
+	(
+		for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+			if grep -q "samsung-gtowifi" /proc/asound/cards 2>/dev/null; then
+				alsaucm -c samsung-gtowifi set _verb HiFi set _enadev Speaker >/dev/null 2>&1 || true
+				break
+			fi
+			sleep 1
+		done
+	) </dev/null >/dev/null 2>&1 &
+fi
 exit 0

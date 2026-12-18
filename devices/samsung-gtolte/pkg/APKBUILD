@@ -1,18 +1,31 @@
 # Maintainer: vinhquach-tofu <vinhquach-tofu@users.noreply.github.com>
 pkgname=cheip-device-samsung-gtolte
-pkgver=0.1.0
-pkgrel=1
+pkgver=0.2.0
+pkgrel=0
 pkgdesc="Cheip OS device integration for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"
 license="GPL-3.0-or-later"
-depends="cheip-shell postmarketos-ui-cheip alsa-ucm-conf alsa-utils util-linux-misc"
+depends="
+	cheip-shell
+	postmarketos-ui-cheip
+	alsa-ucm-conf
+	alsa-utils
+	util-linux-misc
+	libcamera
+	libcamera-gstreamer
+	libcamera-ipa
+	v4l-utils
+	iio-sensor-proxy
+"
 install="$pkgname.post-install $pkgname.post-upgrade"
 source="
 	shell.env
 	cheip-shell.confd
+	cheip-sleep
 	gtolte-firmware
 	gtolte-firmware.initd
+	gtolte-wifi.conf
 	ucm-gtowifi-HiFi.conf
 	ucm-gtowifi.conf
 "
@@ -21,8 +34,10 @@ options="!check"
 package() {
 	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
 	install -Dm644 "$srcdir"/cheip-shell.confd "$pkgdir"/etc/conf.d/cheip-shell
+	install -Dm755 "$srcdir"/cheip-sleep "$pkgdir"/usr/libexec/cheip/cheip-sleep
 	install -Dm755 "$srcdir"/gtolte-firmware "$pkgdir"/usr/libexec/cheip/gtolte-firmware
 	install -Dm755 "$srcdir"/gtolte-firmware.initd "$pkgdir"/etc/init.d/gtolte-firmware
+	install -Dm644 "$srcdir"/gtolte-wifi.conf "$pkgdir"/etc/NetworkManager/conf.d/gtolte-wifi.conf
 
 	# ALSA UCM2 profiles for SM-T290/SM-T295 (QDSP6 + dual AW87319 stereo amps)
 	install -Dm644 "$srcdir"/ucm-gtowifi-HiFi.conf "$pkgdir"/usr/share/alsa/ucm2/Samsung/gtowifi/HiFi.conf

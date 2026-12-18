@@ -138,8 +138,8 @@ export component StatusBar inherits Rectangle {
     // the shell's own bars (home, lock, switcher, the fixed one over apps)
     in property <bool> system: false;
     in property <bool> notifs: true;
-    // the battery percentage beside the icon (quick settings only)
-    in property <bool> pct: false;
+    // the battery percentage beside the icon
+    in property <bool> pct: true;
     height: 28px;
     if root.system || !Shell.app-open: HorizontalLayout {
         width: root.width; height: root.height;

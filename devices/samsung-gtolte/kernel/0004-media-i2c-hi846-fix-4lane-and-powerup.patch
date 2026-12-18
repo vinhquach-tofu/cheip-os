@@ -1,0 +1,203 @@
+--- a/drivers/media/i2c/hi846.c
++++ b/drivers/media/i2c/hi846.c
+@@ -1192,6 +1192,39 @@
+ 	return NULL;
+ }
+ 
++static bool hi846_mode_supported(struct hi846 *hi846,
++				 const struct hi846_mode *mode)
++{
++	if (hi846->nr_lanes == 2)
++		return mode->reg_list_2lane.num_of_regs > 0;
++	return mode->reg_list_4lane.num_of_regs > 0;
++}
++
++static const struct hi846_mode *
++hi846_find_mode(struct hi846 *hi846, u32 width, u32 height)
++{
++	const struct hi846_mode *best = NULL;
++	u32 best_err = U32_MAX;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(supported_modes); i++) {
++		const struct hi846_mode *mode = &supported_modes[i];
++		u32 err;
++
++		if (!hi846_mode_supported(hi846, mode))
++			continue;
++
++		err = (mode->width > width ? mode->width - width : width - mode->width) +
++		      (mode->height > height ? mode->height - height : height - mode->height);
++		if (err < best_err) {
++			best_err = err;
++			best = mode;
++		}
++	}
++
++	return best ? best : &supported_modes[ARRAY_SIZE(supported_modes) - 1];
++}
++
+ static inline u8 hi846_get_link_freq_index(struct hi846 *hi846)
+ {
+ 	return hi846->cur_mode->link_freq_index;
+@@ -1428,7 +1461,8 @@
+ 		v4l2_ctrl_new_int_menu(ctrl_hdlr, &hi846_ctrl_ops,
+ 				       V4L2_CID_LINK_FREQ,
+ 				       ARRAY_SIZE(hi846_link_freqs) - 1,
+-				       0, hi846_link_freqs);
++				       hi846_get_link_freq_index(hi846),
++				       hi846_link_freqs);
+ 	if (hi846->link_freq)
+ 		hi846->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
+@@ -1640,14 +1674,14 @@
+ 	if (ret < 0)
+ 		goto err_reg;
+ 
++	fsleep(2000);
+ 	if (hi846->shutdown_gpio)
+ 		gpiod_set_value_cansleep(hi846->shutdown_gpio, 0);
+ 
+-	/* 30us = 2400 cycles at 80Mhz */
+-	usleep_range(30, 60);
++	fsleep(2000);
+ 	if (hi846->rst_gpio)
+ 		gpiod_set_value_cansleep(hi846->rst_gpio, 0);
+-	usleep_range(30, 60);
++	fsleep(5000);
+ 
+ 	return 0;
+ 
+@@ -1695,6 +1729,7 @@
+ 	struct v4l2_mbus_framefmt *mf = &format->format;
+ 	struct i2c_client *client = v4l2_get_subdevdata(sd);
+ 	const struct hi846_datafmt *fmt = hi846_find_datafmt(mf->code);
++	const struct hi846_mode *mode;
+ 	u32 tgt_fps;
+ 	s32 vblank_def, h_blank;
+ 
+@@ -1704,23 +1739,17 @@
+ 		fmt = &hi846_colour_fmts[0];
+ 	}
+ 
++	mode = hi846_find_mode(hi846, mf->width, mf->height);
++	mf->width = mode->width;
++	mf->height = mode->height;
++	mf->code = HI846_MEDIA_BUS_FORMAT;
++	mf->colorspace = V4L2_COLORSPACE_RAW;
++	mf->field = V4L2_FIELD_NONE;
++
+ 	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
+ 		*v4l2_subdev_state_get_format(sd_state, format->pad) = *mf;
++		*v4l2_subdev_state_get_crop(sd_state, format->pad) = mode->crop;
+ 		return 0;
+-	}
+-
+-	if (hi846->nr_lanes == 2) {
+-		if (!hi846->cur_mode->reg_list_2lane.num_of_regs) {
+-			dev_err(&client->dev,
+-				"this mode is not supported for 2 lanes\n");
+-			return -EINVAL;
+-		}
+-	} else {
+-		if (!hi846->cur_mode->reg_list_4lane.num_of_regs) {
+-			dev_err(&client->dev,
+-				"this mode is not supported for 4 lanes\n");
+-			return -EINVAL;
+-		}
+ 	}
+ 
+ 	mutex_lock(&hi846->mutex);
+@@ -1731,11 +1760,7 @@
+ 	}
+ 
+ 	hi846->fmt = fmt;
+-
+-	hi846->cur_mode =
+-		v4l2_find_nearest_size(supported_modes,
+-				       ARRAY_SIZE(supported_modes),
+-				       width, height, mf->width, mf->height);
++	hi846->cur_mode = mode;
+ 	dev_dbg(&client->dev, "%s: found mode: %dx%d\n", __func__,
+ 		hi846->cur_mode->width, hi846->cur_mode->height);
+ 
+@@ -1818,9 +1843,11 @@
+ 				 struct v4l2_subdev_state *sd_state,
+ 				 struct v4l2_subdev_frame_size_enum *fse)
+ {
++	struct hi846 *hi846 = to_hi846(sd);
+ 	struct i2c_client *client = v4l2_get_subdevdata(sd);
+-
+-	if (fse->pad || fse->index >= ARRAY_SIZE(supported_modes))
++	unsigned int i, idx = fse->index;
++
++	if (fse->pad)
+ 		return -EINVAL;
+ 
+ 	if (fse->code != HI846_MEDIA_BUS_FORMAT) {
+@@ -1828,15 +1855,21 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	fse->min_width = supported_modes[fse->index].width;
+-	fse->max_width = supported_modes[fse->index].width;
+-	fse->min_height = supported_modes[fse->index].height;
+-	fse->max_height = supported_modes[fse->index].height;
+-
+-	dev_dbg(&client->dev, "%s: max width: %d max height: %d\n", __func__,
+-		fse->max_width, fse->max_height);
+-
+-	return 0;
++	for (i = 0; i < ARRAY_SIZE(supported_modes); i++) {
++		if (!hi846_mode_supported(hi846, &supported_modes[i]))
++			continue;
++		if (idx--)
++			continue;
++		fse->min_width = supported_modes[i].width;
++		fse->max_width = supported_modes[i].width;
++		fse->min_height = supported_modes[i].height;
++		fse->max_height = supported_modes[i].height;
++		dev_dbg(&client->dev, "%s: max width: %d max height: %d\n",
++			__func__, fse->max_width, fse->max_height);
++		return 0;
++	}
++
++	return -EINVAL;
+ }
+ 
+ static int hi846_get_selection(struct v4l2_subdev *sd,
+@@ -1885,6 +1918,7 @@
+ 	mf->field       = V4L2_FIELD_NONE;
+ 	mf->width       = hi846->cur_mode->width;
+ 	mf->height      = hi846->cur_mode->height;
++	*v4l2_subdev_state_get_crop(sd_state, 0) = hi846->cur_mode->crop;
+ 	mutex_unlock(&hi846->mutex);
+ 
+ 	return 0;
+@@ -2012,7 +2046,7 @@
+ 
+ 	v4l2_fwnode_endpoint_free(&bus_cfg);
+ 
+-	hi846->rst_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	hi846->rst_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(hi846->rst_gpio)) {
+ 		dev_err(dev, "failed to get reset gpio: %pe\n",
+ 			hi846->rst_gpio);
+@@ -2020,7 +2054,7 @@
+ 	}
+ 
+ 	hi846->shutdown_gpio = devm_gpiod_get_optional(dev, "shutdown",
+-						       GPIOD_OUT_LOW);
++						       GPIOD_OUT_HIGH);
+ 	if (IS_ERR(hi846->shutdown_gpio)) {
+ 		dev_err(dev, "failed to get shutdown gpio: %pe\n",
+ 			hi846->shutdown_gpio);
+@@ -2085,7 +2119,7 @@
+ 	if (ret)
+ 		goto err_power_off;
+ 
+-	hi846->cur_mode = &supported_modes[0];
++	hi846->cur_mode = hi846_find_mode(hi846, 1632, 1224);
+ 
+ 	ret = hi846_init_controls(hi846);
+ 	if (ret) {

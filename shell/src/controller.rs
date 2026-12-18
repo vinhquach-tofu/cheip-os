@@ -3877,6 +3877,31 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             play_system(crate::feedback::Sound::Unlock, 0.4);
         }
     }));
+    // Double-tap: turns off the screen when awake; wakes and unlocks (if no PIN/pattern) when off
+    shell.on_screen_tap(move |x, y| {
+        thread_local! {
+            static DT: std::cell::Cell<DoubleTapState> = const { std::cell::Cell::new(DoubleTapState::new()) };
+        }
+        let now = crate::keys::mono_ms();
+        let fired = DT.with(|c| {
+            let mut d = c.get();
+            let ok = d.tap(now, x, y);
+            c.set(d);
+            ok
+        });
+        if !fired {
+            return;
+        }
+        let Some(ui) = ui_handle() else { return };
+        let was_off = ui.global::<Shell>().get_screen_off();
+        on_key(crate::keys::Key::Power);
+        if was_off {
+            let g = ui.global::<Shell>();
+            if !g.get_screen_off() && ui.global::<Sys>().get_lock_type() == 0 {
+                g.invoke_unlock();
+            }
+        }
+    });
     shell.on_search(with!(ui, st, |ui, s, q| {
         s.search = q.to_string();
         push_apps(&ui, &s);
@@ -4444,4 +4469,82 @@ pub fn clip_copied(t: &str) {
             ui.global::<Kbd>().set_clips(slint::ModelRc::new(slint::VecModel::from(v)));
         }
     });
+}
+
+
+#[derive(Clone, Copy, Default)]
+struct DoubleTapState {
+    last_tap_ms: u64,
+    last_x: f32,
+    last_y: f32,
+    last_toggle_ms: u64,
+}
+
+impl DoubleTapState {
+    const fn new() -> Self {
+        Self { last_tap_ms: 0, last_x: 0.0, last_y: 0.0, last_toggle_ms: 0 }
+    }
+
+    fn tap(&mut self, now_ms: u64, x: f32, y: f32) -> bool {
+        if self.last_toggle_ms > 0 && now_ms.saturating_sub(self.last_toggle_ms) < 700 {
+            return false;
+        }
+        let gap = now_ms.saturating_sub(self.last_tap_ms);
+        let dx = x - self.last_x;
+        let dy = y - self.last_y;
+        let near = (dx * dx + dy * dy) <= (60.0 * 60.0);
+        if self.last_tap_ms > 0 && gap < 40 && near {
+            // Contact bounce of the same tap
+            return false;
+        }
+        if self.last_tap_ms > 0 && (40..=450).contains(&gap) && near {
+            self.last_tap_ms = 0;
+            self.last_toggle_ms = now_ms;
+            true
+        } else {
+            self.last_tap_ms = now_ms;
+            self.last_x = x;
+            self.last_y = y;
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod double_tap_tests {
+    use super::DoubleTapState;
+
+    #[test]
+    fn valid_double_tap_fires_and_enforces_cooldown() {
+        let mut dt = DoubleTapState::new();
+        assert!(!dt.tap(1000, 120.0, 200.0));
+        assert!(dt.tap(1220, 130.0, 210.0));
+        // Inside 700ms cooldown
+        assert!(!dt.tap(1400, 130.0, 210.0));
+        assert!(!dt.tap(1600, 130.0, 210.0));
+        // After cooldown, a fresh double-tap fires again
+        assert!(!dt.tap(2000, 130.0, 210.0));
+        assert!(dt.tap(2250, 140.0, 205.0));
+    }
+
+    #[test]
+    fn bounce_and_far_and_slow_taps_do_not_false_trigger() {
+        let mut dt = DoubleTapState::new();
+        assert!(!dt.tap(1000, 100.0, 100.0));
+        // Bounce (< 40ms) is ignored, real 2nd tap still fires
+        assert!(!dt.tap(1015, 101.0, 100.0));
+        assert!(dt.tap(1180, 105.0, 102.0));
+
+        // Too far apart (> 60px) starts a new pair
+        let mut dt2 = DoubleTapState::new();
+        assert!(!dt2.tap(1000, 50.0, 50.0));
+        assert!(!dt2.tap(1150, 200.0, 50.0));
+        assert!(dt2.tap(1350, 210.0, 55.0));
+
+        // Too slow (> 450ms) starts a new pair
+        let mut dt3 = DoubleTapState::new();
+        assert!(!dt3.tap(1000, 50.0, 50.0));
+        assert!(!dt3.tap(1600, 50.0, 50.0));
+        assert!(dt3.tap(1850, 55.0, 52.0));
+    }
 }

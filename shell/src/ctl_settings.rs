@@ -19,12 +19,20 @@ fn scan(ui: &AppWindow, msg: Option<String>) {
         // just switched on, the radio needs a few seconds before it sees
         // anything: the wheel keeps turning while it tries again
         let mut nets = sys::wifi_scan();
-        for _ in 0..3 {
-            if !nets.is_empty() {
-                break;
+        if nets.is_empty() {
+            for _ in 0..3 {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                nets = sys::wifi_scan();
+                if !nets.is_empty() {
+                    break;
+                }
             }
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            nets = sys::wifi_scan();
+        } else if nets.len() == 1 && sys::wifi_connected() {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let more = sys::wifi_scan();
+            if more.len() >= nets.len() {
+                nets = more;
+            }
         }
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = weak.upgrade() else { return };
