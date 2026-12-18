@@ -799,37 +799,11 @@ case "${1:-}" in
 					EOF
 				elif grep -q "samsung-gtowifi" /proc/asound/cards 2>/dev/null; then
 					cat > /etc/asound.conf.new <<-'EOF'
-					# Cheip OS: SM-T295 / samsung-gtowifi playback (dmix MultiMedia1) + mic capture (MultiMedia2)
-					pcm.cheipmix {
-						type dmix
-						ipc_key 573149
-						ipc_perm 0666
-						slave {
-							pcm "hw:samsunggtowifi,0"
-							format S16_LE
-							rate 48000
-							channels 2
-							period_size 1024
-							buffer_size 8192
-						}
-					}
-					pcm.cheipcap {
-						type dsnoop
-						ipc_key 573150
-						ipc_perm 0666
-						slave {
-							pcm "hw:samsunggtowifi,1"
-							format S16_LE
-							rate 48000
-							channels 1
-							period_size 1024
-							buffer_size 8192
-						}
-					}
+					# Cheip OS: SM-T295 / samsung-gtowifi playback (MultiMedia1) + mic capture (MultiMedia2)
 					pcm.cheipasym {
 						type asym
-						playback.pcm "cheipmix"
-						capture.pcm "cheipcap"
+						playback.pcm "hw:samsunggtowifi,0"
+						capture.pcm "hw:samsunggtowifi,1"
 					}
 					pcm.!default {
 						type plug
