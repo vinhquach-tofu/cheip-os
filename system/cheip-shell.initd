@@ -107,6 +107,10 @@ start_pre() {
 		fi
 		# (No register dump here: reading the regmap "registers" file reads every
 		# PMIC address over SPMI, floods the kernel log and stalls the phone)
+		# Battery charge limit protection (80% / 85%) via pmi632-charger / smb2 sysfs
+		if [ -s /var/lib/cheip/charge-limit ]; then
+			/usr/libexec/cheip/cheip-helper charge-limit apply >/dev/null 2>&1 || true
+		fi
 		# screen off: once a minute (fewer wakeups, the CPU can rest)
 		if [ -e /run/cheip-screen-off ]; then sleep 60; else sleep 10; fi
 	  done ) >/dev/null 2>&1 &
@@ -120,7 +124,12 @@ start_pre() {
 	  while :; do
 		# set by hand in Settings > Date & time: the network clock waits
 		if [ ! -e /var/lib/cheip/manual-time ] && { [ "$(date +%Y)" -lt 2026 ] || [ $((n % 360)) -eq 0 ]; }; then
-			ip route 2>/dev/null | grep -q "^default" && timeout 20 busybox ntpd -n -q -p pool.ntp.org && date +%s > "$f"
+			if ip route 2>/dev/null | grep -q "^default"; then
+				if timeout 15 busybox ntpd -n -q -p pool.ntp.org -p time.google.com -p time.cloudflare.com >/dev/null 2>&1; then
+					date +%s > "$f"
+					hwclock -w 2>/dev/null || true
+				fi
+			fi
 		fi
 		[ $((n % 30)) -eq 0 ] && [ "$(date +%Y)" -ge 2026 ] && date +%s > "$f"
 		# screen off: once a minute (the saved time is then up to half an

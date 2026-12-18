@@ -6,6 +6,91 @@ use serde::Deserialize;
 use std::fs;
 
 pub const DEFAULT_MANIFEST: &str = "https://cheipstudio-cmyk.github.io/cheip-os/ota/stable/manifest.json";
+pub const GTOLTE_RELEASE_API: &str = "https://api.github.com/repos/vinhquach-tofu/cheip-os/releases/tags/gtolte-dev";
+pub const GTOLTE_SHA_URL: &str = "https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev/cheip-shell-aarch64-skia.sha256";
+
+#[derive(Debug, Clone)]
+pub struct GtolteUpdate {
+    pub tag: String,
+    pub updated_at: String,
+    pub sha256: String,
+    pub notes: String,
+    pub available: bool,
+}
+
+/// True on Samsung Galaxy Tab A 8.0 (2019) LTE/Wi-Fi (SM-T295 / SM-T290)
+pub fn is_gtolte_device() -> bool {
+    if std::path::Path::new("/etc/cheip/ota-gtolte").exists() {
+        return true;
+    }
+    let compat = fs::read("/proc/device-tree/compatible").unwrap_or_default();
+    let s = String::from_utf8_lossy(&compat);
+    s.contains("samsung,gtolte") || s.contains("samsung,gtowifi")
+}
+
+/// Installed SM-T295 shell sha256 (stored by OTA or computed from /usr/bin/cheip-shell)
+pub fn local_gtolte_sha() -> String {
+    if let Ok(s) = fs::read_to_string("/var/lib/cheip/gtolte-shell.sha256") {
+        let t = s.split_whitespace().next().unwrap_or("").trim().to_lowercase();
+        if t.len() == 64 {
+            return t;
+        }
+    }
+    String::new()
+}
+
+/// Parse GitHub release JSON + optional `.sha256` file content into a GtolteUpdate summary
+pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> Result<GtolteUpdate, String> {
+    let v: serde_json::Value = serde_json::from_str(rel_json).map_err(|e| e.to_string())?;
+    let tag = v["tag_name"].as_str().unwrap_or("gtolte-dev").to_string();
+    let mut updated_at = v["published_at"].as_str().unwrap_or("").to_string();
+    if let Some(arr) = v["assets"].as_array() {
+        if let Some(a) = arr.iter().find(|a| a["name"].as_str() == Some("cheip-shell-aarch64-skia")) {
+            if let Some(u) = a["updated_at"].as_str() {
+                updated_at = u.to_string();
+            }
+        }
+    }
+    let sha256 = sha_text.split_whitespace().next().unwrap_or("").trim().to_lowercase();
+    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Invalid remote sha256".into());
+    }
+    let date_short = updated_at.get(0..10).unwrap_or(&updated_at);
+    let short_sha = &sha256[..8];
+    let available = local_sha.is_empty() || local_sha != sha256;
+    let notes = format!("SM-T295 gtolte-dev ({date_short} · {short_sha})");
+    Ok(GtolteUpdate {
+        tag,
+        updated_at,
+        sha256,
+        notes,
+        available,
+    })
+}
+
+#[cfg(feature = "native")]
+pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
+    let rel = ureq::get(GTOLTE_RELEASE_API)
+        .set("User-Agent", "CheipOS-gtolte")
+        .timeout(std::time::Duration::from_secs(15))
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    let sha = ureq::get(GTOLTE_SHA_URL)
+        .set("User-Agent", "CheipOS-gtolte")
+        .timeout(std::time::Duration::from_secs(15))
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_string()
+        .map_err(|e| e.to_string())?;
+    parse_gtolte_release(&rel, &sha, &local_gtolte_sha())
+}
+
+#[cfg(not(feature = "native"))]
+pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
+    Err("offline".into())
+}
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Manifest {
@@ -114,5 +199,16 @@ mod tests {
         let m: Manifest = serde_json::from_str(r#"{"version":"0.1.1","notes":"Fix","devices":[]}"#).unwrap();
         assert_eq!(m.version, "0.1.1");
         assert!(supports_device(&m));
+    }
+
+    #[test]
+    fn gtolte_release_sha_compare() {
+        let rel = r#"{"tag_name":"gtolte-dev","assets":[{"name":"cheip-shell-aarch64-skia","updated_at":"2026-12-18T18:00:00Z"}]}"#;
+        let sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  cheip-shell-aarch64-skia\n";
+        let up = parse_gtolte_release(rel, sha, "").unwrap();
+        assert!(up.available);
+        assert!(up.notes.contains("2026-12-18"));
+        let same = parse_gtolte_release(rel, sha, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        assert!(!same.available);
     }
 }

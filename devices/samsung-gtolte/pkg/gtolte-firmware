@@ -110,13 +110,20 @@ if grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null && grep -q '^/swapfile ' /proc
 fi
 
 # Tune passive thermal trip points for comfortable tablet skin temperature
-# (mainline DT defaults are 75 C CPU / 70 C GPU, which lets the tablet get hot)
+# (mainline DT defaults are 75 C CPU / 70 C GPU, which lets the tablet get hot).
+# Honors /var/lib/cheip/profile (cool: 52/50C, balanced: 58/56C, performance: 63/61C).
+_prof="$(cat /var/lib/cheip/profile 2>/dev/null || echo balanced)"
+case "$_prof" in
+	cool)        _cpu_t=52000; _gpu_t=50000 ;;
+	performance) _cpu_t=63000; _gpu_t=61000 ;;
+	*)           _cpu_t=58000; _gpu_t=56000 ;;
+esac
 for z in /sys/class/thermal/thermal_zone*; do
 	[ -d "$z" ] || continue
 	zt="$(cat "$z/type" 2>/dev/null || true)"
 	case "$zt" in
-		cpuss*|cpu*) target=58000 ;;
-		gpu*)        target=56000 ;;
+		cpuss*|cpu*) target=$_cpu_t ;;
+		gpu*)        target=$_gpu_t ;;
 		*)           continue ;;
 	esac
 	for tp in "$z"/trip_point_*_type; do
@@ -126,6 +133,25 @@ for z in /sys/class/thermal/thermal_zone*; do
 		fi
 	done
 done
+
+# Auto-sync NTP clock immediately whenever Wi-Fi connects (fixes 1975 RTC reset on SM-T295)
+if [ ! -x /etc/NetworkManager/dispatcher.d/90-cheip-ntp ]; then
+	mkdir -p /etc/NetworkManager/dispatcher.d
+	cat > /etc/NetworkManager/dispatcher.d/90-cheip-ntp <<-'EOF'
+	#!/bin/sh
+	[ "$2" = "up" ] || [ "$2" = "connectivity-change" ] || exit 0
+	[ ! -e /var/lib/cheip/manual-time ] || exit 0
+	(
+		sleep 2
+		if timeout 15 busybox ntpd -n -q -p pool.ntp.org -p time.google.com -p time.cloudflare.com >/dev/null 2>&1; then
+			mkdir -p /var/lib/cheip
+			date +%s > /var/lib/cheip/last-time
+			hwclock -w 2>/dev/null || true
+		fi
+	) >/dev/null 2>&1 &
+	EOF
+	chmod 755 /etc/NetworkManager/dispatcher.d/90-cheip-ntp 2>/dev/null || true
+fi
 
 # Ensure SM-T295 accelerometer udev mount matrix (fixes det=-1 reflection on qcom-smgr-accel)
 if [ ! -f /etc/udev/rules.d/61-gtolte-accel.rules ]; then

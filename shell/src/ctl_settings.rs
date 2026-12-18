@@ -635,6 +635,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 // no modem: the switch could only lie, so it is shown off with the reason
                 if st.modem_ok { sw("t:dati", "Mobile data", "Use data over the mobile network", t("dati")) } else { off("Mobile data", "Needs a modem driver") },
                 sw("t:airplane", "Airplane mode", "Turns off all radios", t("airplane")),
+                sw("t:adblock", "System ad blocker", "Zero-RAM /etc/hosts ad & tracker blocking", pb(st, "adblock", false)),
                 off("Hotspot", "Needs mobile data and tethering support"),
                 h("SIM"),
                 val("", "Carrier", if carrier.is_empty() { "No SIM card found" } else { &carrier }),
@@ -675,8 +676,11 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 }
                 v.push(act("act:btscan", if scanning { "Searching…" } else { "Pair new device" }, "Put the device in pairing mode first", i.get_search()));
             }
-            v.push(h("USB"));
+            v.push(h("USB & PC Companion"));
             v.push(sw("usb:files", "File transfer", "Your folders on the computer, over the cable", pb(st, "usb_files", false)));
+            v.push(sw("usb:hid", "USB HID PC mode", "Macro Deck, Numpad & Touchpad over USB (no Windows driver)", ui.global::<Sys>().get_usb_hid()));
+            v.push(sw("usb:tether", "USB Wi-Fi tethering", "Share tablet Wi-Fi to PC over USB cable", ui.global::<Sys>().get_usb_tether()));
+            v.push(sw("x:webdrop", "Wi-Fi Web File Drop", "Send & receive files via browser on port 8080", ui.global::<Sys>().get_webdrop_on()));
             ("Connected devices".into(), v)
         }
         "apps" => {
@@ -863,6 +867,10 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             val("opt:powerapp", "Press power twice", &format!("Opens: {}", opt(st, "powerapp"))),
             sw("p:dt_sleep", "Double-tap to turn off screen", "Tap twice on the status bar, empty home, or lock screen", pb(st, "dt_sleep", true)),
             sw("p:dt_wake", "Double-tap to wake and unlock", "Tap twice on the turned-off screen before deep sleep", pb(st, "dt_wake", true)),
+            sw("p:three_finger_shot", "3-finger swipe screenshot", "Swipe down with 3 fingers anywhere to take a screenshot", pb(st, "three_finger_shot", true)),
+            sw("p:vol_skip", "Hold Volume to skip track", "Hold Vol+ / Vol− while screen is off to skip music", pb(st, "vol_skip", true)),
+            sw("p:pocket_mode", "Smart pocket mode", "Block accidental double-tap wake when covered", pb(st, "pocket_mode", true)),
+            sw("p:smart_rotate", "Smart floating rotate button", "Show a 3s corner rotate button when Auto-rotate is off", pb(st, "smart_rotate", true)),
         ]),
         "datetime" => {
             let auto = pb(st, "autotime", true);
@@ -1739,6 +1747,12 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::ctl_rotate::set(&ui, on);
         } else if key == "usb:files" {
             crate::controller::set_usb_files(&ui, on);
+        } else if key == "usb:hid" {
+            ui.global::<crate::GadgetsG>().invoke_toggle_hid(on);
+        } else if key == "usb:tether" {
+            ui.global::<crate::GadgetsG>().invoke_toggle_tether(on);
+        } else if key == "x:webdrop" {
+            ui.global::<crate::GadgetsG>().invoke_toggle_webdrop(on);
         } else if key == "style:dark" {
             ui.global::<Style>().invoke_set_theme(if on { 0 } else { 1 });
         } else if let Some(k) = key.strip_prefix("p:") {
@@ -1763,6 +1777,44 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
                 if k == "dt_wake" {
                     ui.global::<Sys>().set_double_tap_wake(on);
+                }
+                if k == "smart_rotate" {
+                    ui.global::<Sys>().set_smart_rotate(on);
+                    let ar = ui.global::<Sys>().get_auto_rotate();
+                    drop(s);
+                    crate::ctl_rotate::apply(&ui, ar);
+                    refresh(&ui);
+                    return;
+                }
+                if k == "pocket_mode" {
+                    ui.global::<Sys>().set_pocket_mode(on);
+                }
+                if k == "vol_skip" {
+                    ui.global::<Sys>().set_vol_skip(on);
+                    crate::keys::VOL_SKIP_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+                }
+                if k == "three_finger_shot" {
+                    ui.global::<Sys>().set_three_finger_shot(on);
+                    #[cfg(feature = "native")]
+                    crate::ctl_wl::THREE_FINGER_SHOT_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+                }
+                if k == "standby_desk" {
+                    ui.global::<Sys>().set_standby_desk(on);
+                }
+                if k == "standby_photos" {
+                    ui.global::<Sys>().set_standby_photos(on);
+                }
+                if k == "bedtime" {
+                    ui.global::<Sys>().set_bedtime_on(on);
+                    drop(s);
+                    crate::controller::update_bedtime(&ui);
+                    refresh(&ui);
+                    return;
+                }
+                if k == "android_autohib" {
+                    ui.global::<Sys>().set_android_autohib(on);
+                    #[cfg(feature = "native")]
+                    crate::ctl_wl::AUTO_HIBERNATE.store(on, std::sync::atomic::Ordering::Relaxed);
                 }
                 if k == "nightlight" {
                     crate::controller::push_toggles(&ui, &s);

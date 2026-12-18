@@ -667,6 +667,28 @@ pub fn has_accelerometer() -> bool {
     iio_has("in_accel") || crate::sensorproxy::has("HasAccelerometer")
 }
 
+/// On-demand Smart Pocket Mode check using SM-T295 `qcom-smgr-prox` IIO or
+/// iio-sensor-proxy. Never polls continuously (0 MB idle RAM / 0 battery overhead).
+/// Returns true ONLY when a proximity sensor affirmatively reports near/covered.
+pub fn proximity_near() -> bool {
+    if let Ok(it) = fs::read_dir("/sys/bus/iio/devices") {
+        for e in it.flatten() {
+            let p = e.path();
+            let name = read_trim(p.join("name")).unwrap_or_default().to_lowercase();
+            let raw = read_trim(p.join("in_proximity_raw"))
+                .or_else(|| read_trim(p.join("in_proximity0_raw")))
+                .or_else(|| read_trim(p.join("in_proximity_input")));
+            if let Some(v) = raw.and_then(|s| s.parse::<f32>().ok()) {
+                // qcom-smgr-prox reports distance in cm/mm (0 = covered/near, >0 = far)
+                if name.contains("smgr") || name.contains("prox") {
+                    return v <= 1.0;
+                }
+            }
+        }
+    }
+    crate::sensorproxy::proximity_near().unwrap_or(false)
+}
+
 /// A GNSS receiver the kernel exposes
 pub fn has_gps() -> bool {
     fs::read_dir("/dev").map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("gnss"))).unwrap_or(false)
@@ -707,11 +729,23 @@ pub fn set_key_lights(on: bool) {
     }
 }
 
+fn cached_backlight() -> Option<&'static (PathBuf, f32)> {
+    static BL: std::sync::OnceLock<Option<(PathBuf, f32)>> = std::sync::OnceLock::new();
+    BL.get_or_init(|| {
+        let d = backlight_dir()?;
+        let max = read_trim(d.join("max_brightness")).and_then(|m| m.parse::<f32>().ok())?;
+        (max > 0.0).then(|| (d.join("brightness"), max))
+    })
+    .as_ref()
+}
+
 pub fn set_brightness(v: f32) {
-    if let Some(d) = backlight_dir() {
-        if let Some(max) = read_trim(d.join("max_brightness")).and_then(|m| m.parse::<f32>().ok()) {
-            let val = ((v.clamp(0.02, 1.0)) * max).round() as i64;
-            let _ = fs::write(d.join("brightness"), val.to_string());
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static LAST_HW: AtomicI64 = AtomicI64::new(-1);
+    if let Some((path, max)) = cached_backlight() {
+        let val = ((v.clamp(0.02, 1.0)) * *max).round() as i64;
+        if LAST_HW.swap(val, Ordering::Relaxed) != val {
+            let _ = fs::write(path, val.to_string());
         }
     }
 }

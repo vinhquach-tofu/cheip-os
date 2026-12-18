@@ -162,6 +162,11 @@ export component StatusBar inherits Rectangle {
             if Sys.notif-icons.length > 4: Rectangle { width: 4px; height: 4px; border-radius: 2px; background: root.fg; y: 12px; }
         }
         Rectangle { }
+        if Sys.recording: Rectangle {
+            width: 44px; height: 18px; y: 5px; border-radius: 9px; background: #d93025;
+            Text { text: Sys.rec-elapsed != "" ? Sys.rec-elapsed : "REC"; color: #ffffff; font-family: Theme.body; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if Sys.caffeine: Icon { d: Icons.lightbulb; size: 14px; tint: root.fg; y: 7px; }
         if Sys.ringer == 1: Icon { d: Icons.vibrate-f; size: 15px; tint: root.fg; y: 6.5px; }
         if Sys.ringer == 2: Icon { d: Icons.bell-off-f; size: 15px; tint: root.fg; y: 6.5px; }
         if Sys.wifi-on && Sys.has-wifi: Icon { d: Icons.wifi-f; size: 15px; tint: root.fg; opacity: Sys.wifi-connected ? (Sys.wifi-level >= 3 ? 1.0 : Sys.wifi-level == 2 ? 0.82 : 0.68) : 0.4; y: 6.5px; }

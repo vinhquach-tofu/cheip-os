@@ -16,12 +16,25 @@ pub enum Key {
     /// Hardware Menu / recent apps key (KEY_MENU, KEY_APPSELECT): the app
     /// switcher, as the recents button
     Recents,
+    /// Hold Volume Up while screen is off: skip to next track
+    MediaNext,
+    /// Hold Volume Down while screen is off: skip to previous track
+    MediaPrev,
+    /// Volume Up + Volume Down together: unlock Touch Lock
+    TouchUnlock,
 }
 
-/// Power held right now (the keys sit on two input devices: the combo for a
-/// screenshot needs both)
+/// Power / volume held state (keys sit on input devices; combos need shared atomics)
 static POWER_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static VOLDOWN_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static VOLUP_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Shared shell state flags read by the evdev key listener thread (0 overhead)
+pub static SCREEN_IS_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static TOUCH_LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static VOL_SKIP_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Hold press IDs for Volume Up/Down skip-track while screen is off (bit 31 = consumed)
+static VOLUP_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static VOLDOWN_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The power press under way: its id, bit 31 once it is used (long press or
 /// screenshot) so its release is not a short press too
 static POWER_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -103,17 +116,56 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
                     }
                     continue;
                 }
-                if ev.code == KEY_VOLUMEDOWN {
+                if ev.code == KEY_VOLUMEDOWN || ev.code == KEY_VOLUMEUP {
                     use std::sync::atomic::Ordering::SeqCst;
-                    VOLDOWN_DOWN.store(ev.value != 0, SeqCst);
-                    if ev.value == 1 && POWER_DOWN.load(SeqCst) {
-                        // the power press becomes part of the screenshot
-                        POWER_HELD.fetch_or(0x8000_0000, SeqCst);
-                        on_key(Key::Screenshot);
+                    let is_up = ev.code == KEY_VOLUMEUP;
+                    if is_up {
+                        VOLUP_DOWN.store(ev.value != 0, SeqCst);
+                    } else {
+                        VOLDOWN_DOWN.store(ev.value != 0, SeqCst);
+                    }
+                    // Vol+ & Vol- together unlocks Touch Lock cleanly
+                    if ev.value == 1 && TOUCH_LOCKED.load(SeqCst) && VOLUP_DOWN.load(SeqCst) && VOLDOWN_DOWN.load(SeqCst) {
+                        VOLUP_HELD.fetch_or(0x8000_0000, SeqCst);
+                        VOLDOWN_HELD.fetch_or(0x8000_0000, SeqCst);
+                        on_key(Key::TouchUnlock);
                         continue;
                     }
-                    if ev.value == 2 && POWER_DOWN.load(SeqCst) {
-                        continue;
+                    if !is_up {
+                        if ev.value == 1 && POWER_DOWN.load(SeqCst) {
+                            POWER_HELD.fetch_or(0x8000_0000, SeqCst);
+                            on_key(Key::Screenshot);
+                            continue;
+                        }
+                        if ev.value == 2 && POWER_DOWN.load(SeqCst) {
+                            continue;
+                        }
+                    }
+                    // Hold Volume Up/Down while screen is off: skip next/previous music track
+                    if SCREEN_IS_OFF.load(SeqCst) && VOL_SKIP_ON.load(SeqCst) && !POWER_DOWN.load(SeqCst) {
+                        let vheld = if is_up { &VOLUP_HELD } else { &VOLDOWN_HELD };
+                        if ev.value == 1 {
+                            let id = (vheld.fetch_add(1, SeqCst) + 1) & 0x7fff_ffff;
+                            vheld.store(id, SeqCst);
+                            let on_key = on_key.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(450));
+                                if vheld.compare_exchange(id, id | 0x8000_0000, SeqCst, SeqCst).is_ok() {
+                                    on_key(if is_up { Key::MediaNext } else { Key::MediaPrev });
+                                }
+                            });
+                            continue;
+                        } else if ev.value == 0 {
+                            let v = vheld.load(SeqCst);
+                            vheld.store((v + 1) & 0x7fff_ffff, SeqCst);
+                            if v & 0x8000_0000 == 0 {
+                                on_key(if is_up { Key::VolumeUp } else { Key::VolumeDown });
+                            }
+                            continue;
+                        } else {
+                            // Suppress kernel key-repeat while waiting for 450ms hold
+                            continue;
+                        }
                     }
                 }
                 // Solo la pressione (1) e la ripetizione (2), non il rilascio

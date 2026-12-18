@@ -19,6 +19,8 @@ static SCREEN_ON: AtomicBool = AtomicBool::new(true);
 thread_local! {
     static NOW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static TIMER: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
+    static HINT_TIMER: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
+    static LAST_HINT_DEG: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
 }
 
 fn accel_dir() -> Option<std::path::PathBuf> {
@@ -254,26 +256,75 @@ fn allowed(ui: &AppWindow) -> bool {
 /// the app closes. u32::MAX = not set
 static MANUAL: AtomicU32 = AtomicU32::new(u32::MAX);
 
-/// Called often on the UI thread: follow the sensor when allowed
+/// Called often on the UI thread: follow the sensor when allowed, or show
+/// the smart floating rotation button for 3.5s when auto-rotate is off.
 fn tick() {
     let Some(ui) = ui_handle() else { return };
-    let on = ui.global::<Sys>().get_auto_rotate();
-    SCREEN_ON.store(!ui.global::<Shell>().get_screen_off(), Ordering::Relaxed);
+    let sysg = ui.global::<Sys>();
+    let on = sysg.get_auto_rotate();
+    let smart = sysg.get_smart_rotate();
+    let sh = ui.global::<Shell>();
+    SCREEN_ON.store(!sh.get_screen_off(), Ordering::Relaxed);
     // Keep orientation locked while the on-screen keyboard is open so typing never spins the layout
-    if ui.global::<Shell>().get_kb_open() {
+    if sh.get_kb_open() {
+        if sh.get_rot_hint_shown() {
+            sh.set_rot_hint_shown(false);
+        }
         return;
     }
     let ok = allowed(&ui);
     let manual = MANUAL.load(Ordering::Relaxed);
     if manual != u32::MAX && !ok {
-        // the app closed: upright again, the hand turn is over
         MANUAL.store(u32::MAX, Ordering::Relaxed);
-        if !on {
-            TIMER.with(|t| *t.borrow_mut() = None);
+    }
+    if on {
+        if sh.get_rot_hint_shown() {
+            sh.set_rot_hint_shown(false);
+        }
+        let want = if !ok { 0 } else if manual != u32::MAX { manual } else { WANTED.load(Ordering::Relaxed) };
+        turn(&ui, want);
+        return;
+    }
+    // Auto-rotate is OFF: keep current rotation (manual or upright) and offer floating rotation hint
+    let cur = NOW.with(|n| n.get());
+    if !ok {
+        if sh.get_rot_hint_shown() {
+            sh.set_rot_hint_shown(false);
+        }
+        return;
+    }
+    if smart && !sh.get_touch_locked() && !sh.get_standby_active() {
+        let sensed = WANTED.load(Ordering::Relaxed);
+        if sensed != cur {
+            if LAST_HINT_DEG.with(|d| d.get()) != sensed {
+                LAST_HINT_DEG.with(|d| d.set(sensed));
+                sh.set_rot_hint_deg(sensed as i32);
+                sh.set_rot_hint_shown(true);
+                let t = slint::Timer::default();
+                t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(3500), || {
+                    if let Some(ui) = ui_handle() {
+                        ui.global::<Shell>().set_rot_hint_shown(false);
+                    }
+                });
+                HINT_TIMER.with(|h| *h.borrow_mut() = Some(t));
+            }
+        } else {
+            LAST_HINT_DEG.with(|d| d.set(u32::MAX));
+            if sh.get_rot_hint_shown() {
+                sh.set_rot_hint_shown(false);
+            }
         }
     }
-    let want = if !ok { 0 } else if manual != u32::MAX { manual } else if on { WANTED.load(Ordering::Relaxed) } else { 0 };
-    turn(&ui, want);
+}
+
+/// User tapped the smart floating rotation suggestion button
+pub fn apply_hint(ui: &AppWindow) {
+    let sh = ui.global::<Shell>();
+    let deg = sh.get_rot_hint_deg().clamp(0, 270) as u32;
+    sh.set_rot_hint_shown(false);
+    LAST_HINT_DEG.with(|d| d.set(u32::MAX));
+    MANUAL.store(deg, Ordering::Relaxed);
+    turn(ui, deg);
 }
 
 /// Degrees the interface is turned now (0, 90, 270)
@@ -287,12 +338,15 @@ pub fn rotate_by_hand(ui: &AppWindow) {
     let next = if now == 0 { 90 } else { 0 };
     MANUAL.store(next, Ordering::Relaxed);
     turn(ui, next);
-    // the tick that ends it when the app closes, also with auto-rotate off
+    ensure_timer();
+}
+
+fn ensure_timer() {
     TIMER.with(|t| {
         let mut t = t.borrow_mut();
         if t.is_none() {
             let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(150), tick);
+            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(200), tick);
             *t = Some(timer);
         }
     });
@@ -310,24 +364,22 @@ pub fn set(ui: &AppWindow, on: bool) {
     }
 }
 
-/// At start and on change: the sensor runs only while auto-rotate is on
+/// At start and on change: sensor runs while auto-rotate OR smart floating rotate is enabled
+/// (and always pauses automatically while screen is off).
 pub fn apply(ui: &AppWindow, on: bool) {
-    if on {
+    let smart = ui.global::<Sys>().get_smart_rotate();
+    if on || smart {
         start_sensor();
+        ensure_timer();
     } else {
         stop_sensor();
+        TIMER.with(|t| *t.borrow_mut() = None);
     }
-    TIMER.with(|t| {
-        let mut t = t.borrow_mut();
-        if on {
-            let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(150), tick);
-            *t = Some(timer);
-        } else {
-            *t = None;
-        }
-    });
     if !on {
-        turn(ui, 0);
+        ui.global::<Shell>().set_rot_hint_shown(false);
+        LAST_HINT_DEG.with(|d| d.set(u32::MAX));
+        if MANUAL.load(Ordering::Relaxed) == u32::MAX {
+            turn(ui, 0);
+        }
     }
 }

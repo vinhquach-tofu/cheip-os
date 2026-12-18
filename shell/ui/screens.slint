@@ -2127,7 +2127,8 @@ component QsEditor inherits Rectangle {
 export component ControlsPanel inherits Rectangle {
     background: Theme.surface-dim;
     property <length> pad: 14px;
-    property <length> gap: root.short ? 6px : 8px;
+    property <bool> dense: Sys.toggles.length > 18;
+    property <length> gap: root.short ? 5px : (root.dense ? 6px : 8px);
     property <bool> short: root.width > root.height && root.height < 500px;
     // landscape (a turned phone, a tablet): controls in a column on the left,
     // notifications beside them on the right
@@ -2136,25 +2137,41 @@ export component ControlsPanel inherits Rectangle {
     property <length> big-w: (root.cw - 2 * root.pad - root.gap) / 2;
     property <length> small-w: (root.cw - 2 * root.pad - 3 * root.gap) / 4;
     property <int> nbig: 2;
-    // compact tiles: more room for notifications
-    // a turned phone (360 px): the brightness slider was cut at the bottom
-    property <length> th: root.short ? 40px : 56px;
-    property <length> ty: root.short ? 78px : 90px;
+    // compact tiles: more room for notifications & extra tablet quick actions
+    property <length> th: root.short ? 38px : (root.dense ? 44px : 56px);
+    property <length> ty: root.short ? 76px : 88px;
     out property <length> lift: 0px;
     property <bool> open: Shell.controls-open;
     changed open => { if (!self.open) { Sys.qs-edit = false; root.e = 0; root.e0 = 0; } }
     TouchArea {
+        property <bool> collapse-only: false;
         moved => {
-            if (Theme.lite) {
-                if (self.pressed-y - self.mouse-y > 60px) { Shell.controls-open = false; }
+            let dy = self.pressed-y - self.mouse-y;
+            if (!root.land && root.e0 > 0.5) {
+                // Two-stage swipe-up: when tiles are expanded, swiping up collapses them first
+                self.collapse-only = true;
+                root.qs-drag = true;
+                root.e = max(0, min(1, 1 - dy / max(1px, root.big-bottom - root.small-bottom)));
+            } else if (Theme.lite) {
+                if (dy > 60px) { Shell.controls-open = false; }
             } else {
-                root.lift = max(0px, self.pressed-y - self.mouse-y);
+                root.lift = max(0px, dy);
             }
         }
         pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                self.collapse-only = false;
+            }
             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                if (root.lift > 90px) { Shell.controls-open = false; }
-                root.lift = 0px;
+                if (self.collapse-only) {
+                    root.qs-drag = false;
+                    root.e = root.e < 0.78 ? 0 : 1;
+                    root.e0 = root.e;
+                    self.collapse-only = false;
+                } else {
+                    if (root.lift > 90px) { Shell.controls-open = false; }
+                    root.lift = 0px;
+                }
             }
         }
     }
@@ -2192,24 +2209,26 @@ export component ControlsPanel inherits Rectangle {
     property <float> ee: root.land ? 1 : root.e;
     property <float> e0: root.e;
     property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4)) * (root.th + root.gap);
-    // Slider height is max(44px, track + 12px) = 64px in portrait (52px short):
-    // give clean separation below the last tile row AND above the pull handle.
-    property <length> sl-h: max(44px, (root.short ? 40px : 52px) + 12px);
-    property <length> sl-y: root.ty + root.full-h + 8px;
-    // where the notifications start: under one row, or under everything
-    property <length> small-bottom: root.ty + root.th + 24px;
-    property <length> big-bottom: root.sl-y + root.sl-h + 30px;
+    // Slider height is max(44px, track + 12px): keep generous vertical separation
+    // below the last tile row AND above the expand/collapse handle so sliding
+    // brightness never collides with the handle or triggers SwipeGestureHandler.
+    property <length> sl-h: max(44px, (root.short || root.dense ? 40px : 52px) + 12px);
+    property <length> sl-y: root.ty + root.full-h + 14px;
+    // where the notifications start: under one row, or under everything (+42px clearance for handle)
+    property <length> small-bottom: root.ty + root.th + 30px;
+    property <length> big-bottom: root.sl-y + root.sl-h + 44px;
     property <length> list-y: root.small-bottom + (root.big-bottom - root.small-bottom) * root.ee;
 
     qs := SwipeGestureHandler {
-        x: 0; y: 0; width: root.cw; height: root.land ? root.height - 30px : root.list-y;
+        x: 0; y: 0; width: root.cw; height: root.land ? root.sl-y - 6px : max(0px, root.list-y - 26px);
         handle-swipe-down: !root.land;
         handle-swipe-up: true;
         moved => {
             root.qs-drag = true;
-            if (root.land || (root.e0 == 0 && self.current-position.y < self.pressed-position.y)) {
+            if (root.land || (root.e0 <= 0.5 && self.current-position.y < self.pressed-position.y)) {
                 root.lift = max(0px, self.pressed-position.y - self.current-position.y);
             } else {
+                // Two-stage vertical gesture: when expanded (e0 == 1), swiping up ONLY collapses tiles (e: 1 -> 0)
                 root.e = max(0, min(1, root.e0 + (self.current-position.y - self.pressed-position.y) / max(1px, root.big-bottom - root.small-bottom)));
             }
         }
@@ -2217,7 +2236,7 @@ export component ControlsPanel inherits Rectangle {
             root.qs-drag = false;
             if (root.lift > 90px) { Shell.controls-open = false; }
             root.lift = 0px;
-            root.e = root.e0 == 0 ? (root.e > 0.25 ? 1 : 0) : (root.e < 0.75 ? 0 : 1);
+            root.e = root.e0 <= 0.5 ? (root.e > 0.25 ? 1 : 0) : (root.e < 0.78 ? 0 : 1);
             root.e0 = root.e;
         }
         cancelled => {
@@ -2225,12 +2244,10 @@ export component ControlsPanel inherits Rectangle {
             root.e = root.e0;
         }
 
-        // Rectangular clip (free HW scissor, zero offscreen saveLayer FBOs):
-        // cleanly reveals extra tiles and the brightness slider strictly above
-        // the pull handle band so nothing overlaps the slider or drops FPS.
+        // Rectangular clip (free HW scissor, zero offscreen saveLayer FBOs)
         Rectangle {
             x: 0; y: 0; width: parent.width;
-            height: root.land ? parent.height : max(0px, root.list-y - 22px);
+            height: root.land ? parent.height : max(0px, root.list-y - 30px);
             clip: true;
 
             for t[i] in Sys.toggles: Rectangle {
@@ -2250,22 +2267,64 @@ export component ControlsPanel inherits Rectangle {
                 visible: i < 4 || root.ee > 0.08;
                 QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? root.ee : 0; dragging: root.qs-drag; clicked => { Sys.toggle(t.id); } }
             }
+        }
+    }
 
-            Slider {
-                x: root.pad; y: root.sl-y; width: root.cw - 2 * root.pad; track: root.short ? 40px : 52px;
-                visible: root.land || root.ee > 0.15;
-                icon: Icons.brightness; value <=> Sys.brightness;
-                changed(v) => { Sys.brightness = v; Sys.brightness-changed(v); }
+    // Brightness slider sits strictly OUTSIDE SwipeGestureHandler with clear separation
+    // from the expand/collapse handle so horizontal sliding stays locked at 60 FPS
+    // and never accidentally collapses/closes Quick Settings.
+    if root.land || root.ee > 0.72: Slider {
+        x: root.pad;
+        y: root.land ? root.sl-y : root.ty + (root.sl-y - root.ty) * root.ee;
+        width: root.cw - 2 * root.pad;
+        track: root.short || root.dense ? 40px : 52px;
+        icon: Icons.brightness;
+        value <=> Sys.brightness;
+        changed(v) => { Sys.brightness = v; Sys.brightness-changed(v); }
+    }
+
+    // Expand / collapse handle pill: strictly below brightness slider; supports tap AND smooth 1:1 two-stage vertical swipe
+    if !root.land: qshandle := Rectangle {
+        x: 0; y: root.list-y - 28px; width: root.cw; height: 28px;
+        property <bool> moved-y: false;
+        property <length> start-y: 0px;
+        Rectangle {
+            x: (parent.width - 48px) / 2; y: 12px; width: 48px; height: 4px; border-radius: 2px;
+            background: Theme.on-surface-variant.with-alpha(0.5);
+        }
+        TouchArea {
+            moved => {
+                let dy = self.absolute-position.y + self.mouse-y - qshandle.start-y;
+                if (abs(dy) > 8px) {
+                    qshandle.moved-y = true;
+                    root.qs-drag = true;
+                    if (root.e0 <= 0.5 && dy < 0px) {
+                        // Already compact: swiping up closes Controls panel
+                        root.lift = max(0px, -dy);
+                    } else {
+                        // Two-stage: expand down (0 -> 1) or collapse up (1 -> 0) WITHOUT closing panel
+                        root.e = max(0, min(1, root.e0 + dy / max(1px, root.big-bottom - root.small-bottom)));
+                    }
+                }
             }
-        }
-        // the handle under the tiles: pull it (or the tiles) to open them all
-        if !root.land: Rectangle {
-            x: (root.cw - 48px) / 2; y: root.list-y - 14px; width: 48px; height: 4px; border-radius: 2px;
-            background: Theme.on-surface-variant.with-alpha(0.45);
-        }
-        if !root.land: TouchArea {
-            x: (root.cw - 120px) / 2; y: root.list-y - 24px; width: 120px; height: 24px;
-            clicked => { root.e = root.e0 > 0.5 ? 0 : 1; root.e0 = root.e; }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    qshandle.moved-y = false;
+                    qshandle.start-y = self.absolute-position.y + self.mouse-y;
+                }
+                if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                    if (!qshandle.moved-y && ev.kind == PointerEventKind.up) {
+                        root.e = root.e0 > 0.5 ? 0 : 1;
+                        root.e0 = root.e;
+                    } else {
+                        root.qs-drag = false;
+                        if (root.lift > 90px) { Shell.controls-open = false; }
+                        root.lift = 0px;
+                        root.e = root.e0 <= 0.5 ? (root.e > 0.25 ? 1 : 0) : (root.e < 0.78 ? 0 : 1);
+                        root.e0 = root.e;
+                    }
+                }
+            }
         }
     }
 

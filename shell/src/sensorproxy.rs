@@ -325,6 +325,20 @@ mod imp {
         }
     }
 
+    /// On-demand one-shot proximity check via iio-sensor-proxy (0 MB idle RAM;
+    /// connection is closed immediately after reading so the sensor does not stay active).
+    pub fn proximity_near() -> Option<bool> {
+        let mut c = Conn::system()?;
+        if !matches!(c.get("HasProximity"), Some(Val::Bool(true))) {
+            return None;
+        }
+        let _ = c.claim("Proximity");
+        match c.get("ProximityNear") {
+            Some(Val::Bool(b)) => Some(b),
+            _ => None,
+        }
+    }
+
     /// Screen rotation (0, 90, 270, clockwise like the display's) from the
     /// proxy's orientation; upside down stays upright, like Android. Right
     /// side up is the phone turned counter-clockwise: the picture turns
@@ -354,6 +368,9 @@ mod imp {
         None
     }
     pub fn light_release() {}
+    pub fn proximity_near() -> Option<bool> {
+        None
+    }
 }
 
 #[cfg(not(unix))]

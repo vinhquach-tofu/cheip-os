@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Cheip OS Web File Drop & PC Companion bridge (0 MB RAM when stopped).
+
+Runs on-demand on port 8080 when toggled on in Gadgets / Settings:
+- Drag & drop file upload straight to ~/Downloads/
+- Browse & download user folders (Downloads, Pictures, Documents, Movies, Music)
+- Bidirectional clipboard share (/api/clip)
+- PC Companion Sensor Panel & Media Remote bridge (/api/pc-push, /api/pc-stats, /api/pc-cmd)
+"""
+import html
+import http.server
+import json
+import os
+import posixpath
+import pwd
+import socket
+import socketserver
+import time
+import urllib.parse
+
+PORT = int(os.environ.get("CHEIP_WEBDROP_PORT", "8080"))
+PC_STATS_PATH = "/run/cheip-pc-stats.json"
+PC_CMD_PATH = "/run/cheip-pc-cmd.json"
+CLIP_PATH = "/run/cheip-webdrop-clip.txt"
+
+
+def detect_user():
+    conf = "/etc/conf.d/cheip-shell"
+    user = None
+    if os.path.isfile(conf):
+        for line in open(conf, "r", encoding="utf-8", errors="ignore"):
+            line = line.strip()
+            if line.startswith("cheip_user="):
+                user = line.split("=", 1)[1].strip().strip('"').strip("'")
+                break
+    if not user:
+        for p in pwd.getpwall():
+            if p.pw_uid == 10000:
+                user = p.pw_name
+                break
+    if not user:
+        user = os.environ.get("USER", "root")
+    try:
+        pw = pwd.getpwnam(user)
+        return pw.pw_uid, pw.pw_gid, pw.pw_dir
+    except KeyError:
+        return os.getuid(), os.getgid(), os.path.expanduser("~")
+
+
+UID, GID, USER_HOME = detect_user()
+ALLOWED_DIRS = ["Downloads", "Pictures", "Documents", "Movies", "Music"]
+
+
+def safe_resolve(rel_path):
+    clean = posixpath.normpath("/" + rel_path.lstrip("/")).lstrip("/")
+    if not clean or clean == ".":
+        return None
+    parts = clean.split("/", 1)
+    if parts[0] not in ALLOWED_DIRS:
+        return None
+    full = os.path.realpath(os.path.join(USER_HOME, clean))
+    base = os.path.realpath(os.path.join(USER_HOME, parts[0]))
+    if full != base and not full.startswith(base + os.sep):
+        return None
+    return full
+
+
+def read_tablet_stats():
+    mem_used = mem_total = 0
+    try:
+        info = {}
+        for line in open("/proc/meminfo", "r"):
+            k, v = line.split(":", 1)
+            info[k] = int(v.strip().split()[0])
+        mem_total = info.get("MemTotal", 0) // 1024
+        mem_used = (info.get("MemTotal", 0) - info.get("MemAvailable", 0)) // 1024
+    except Exception:
+        pass
+    bat = -1
+    for d in ("/sys/class/power_supply/pmi632-battery", "/sys/class/power_supply/battery"):
+        p = os.path.join(d, "capacity")
+        if os.path.isfile(p):
+            try:
+                bat = int(open(p).read().strip())
+                break
+            except Exception:
+                pass
+    temp_c = 0.0
+    try:
+        for z in sorted(os.listdir("/sys/class/thermal")):
+            zp = os.path.join("/sys/class/thermal", z)
+            zt = open(os.path.join(zp, "type")).read().strip()
+            if "cpu" in zt.lower():
+                temp_c = max(temp_c, int(open(os.path.join(zp, "temp")).read().strip()) / 1000.0)
+    except Exception:
+        pass
+    return {
+        "hostname": socket.gethostname(),
+        "mem_used_mb": mem_used,
+        "mem_total_mb": mem_total,
+        "battery_pct": bat,
+        "cpu_temp_c": round(temp_c, 1),
+        "ts": int(time.time()),
+    }
+
+
+INDEX_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cheip OS · Web File Drop</title>
+<style>
+:root{--bg:#111318;--card:#1d2024;--hi:#282a2f;--fg:#e2e2e9;--mut:#a6a9b6;--pri:#a8c7fa;--onp:#062e6f;--ok:#6ee7b7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,sans-serif;padding:20px;max-width:860px;margin:auto}
+h1{font-size:24px;margin:0 0 6px}small{color:var(--mut)}
+.card{background:var(--card);border-radius:20px;padding:18px;margin:14px 0}
+.drop{border:2px dashed var(--pri);border-radius:16px;padding:28px;text-align:center;cursor:pointer;transition:.15s}
+.drop.over{background:#a8c7fa1f}.btn{background:var(--pri);color:var(--onp);border:0;border-radius:999px;padding:10px 18px;font-weight:600;cursor:pointer}
+.btn.sec{background:var(--hi);color:var(--fg)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.list a{display:flex;justify-content:space-between;padding:10px 12px;border-radius:12px;color:var(--fg);text-decoration:none;background:var(--hi);margin:6px 0}
+.list a:hover{filter:brightness(1.12)}
+input[type=text],textarea{width:100%;background:var(--hi);color:var(--fg);border:0;border-radius:12px;padding:10px 12px;font:inherit}
+#status{color:var(--ok);margin-top:8px;min-height:20px}
+</style>
+</head>
+<body>
+<h1>Cheip OS · Web File Drop</h1>
+<small id="meta">Loading device info…</small>
+<div class="card">
+  <div id="drop" class="drop">
+    <b>Drop files here</b> or click to send to tablet <code>~/Downloads</code>
+    <input id="pick" type="file" multiple hidden>
+  </div>
+  <div id="status"></div>
+</div>
+<div class="card">
+  <div class="row" style="margin-bottom:8px"><b>Shared Clipboard</b><button class="btn sec" onclick="loadClip()">Refresh</button><button class="btn" onclick="sendClip()">Send to Tablet</button></div>
+  <textarea id="clip" rows="2" placeholder="Paste text or URL to send to tablet…"></textarea>
+</div>
+<div class="card">
+  <div class="row" style="margin-bottom:10px">
+    <b>Browse Tablet Files</b>
+    <button class="btn sec" onclick="ls('Downloads')">Downloads</button>
+    <button class="btn sec" onclick="ls('Pictures')">Pictures</button>
+    <button class="btn sec" onclick="ls('Documents')">Documents</button>
+    <button class="btn sec" onclick="ls('Movies')">Movies</button>
+    <button class="btn sec" onclick="ls('Music')">Music</button>
+  </div>
+  <div id="files" class="list"></div>
+</div>
+<script>
+const drop=document.getElementById('drop'),pick=document.getElementById('pick'),st=document.getElementById('status');
+drop.onclick=()=>pick.click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
+pick.onchange=()=>upload(pick.files);
+async function upload(files){
+  for(const f of files){
+    st.textContent='Uploading '+f.name+'…';
+    const r=await fetch('/api/upload?name='+encodeURIComponent(f.name),{method:'POST',body:f});
+    st.textContent=r.ok?('Saved '+f.name+' to Downloads'):('Failed: '+f.name);
+  }
+  ls('Downloads');
+}
+async function ls(dir){
+  const r=await fetch('/api/list?dir='+encodeURIComponent(dir));
+  const d=await r.json();
+  const box=document.getElementById('files');
+  box.innerHTML=(d.items||[]).map(x=>`<a href="/dl/${encodeURIComponent(dir)}/${encodeURIComponent(x.name)}" download><span>${x.name}</span><small>${x.size}</small></a>`).join('')||'<small>Empty folder</small>';
+}
+async function loadClip(){const r=await fetch('/api/clip');document.getElementById('clip').value=await r.text();}
+async function sendClip(){await fetch('/api/clip',{method:'POST',body:document.getElementById('clip').value});st.textContent='Clipboard sent to tablet!';}
+async function meta(){const r=await fetch('/api/stats');const s=await r.json();document.getElementById('meta').textContent=`${s.hostname} · RAM ${s.mem_used_mb}/${s.mem_total_mb} MB · Battery ${s.battery_pct}% · CPU ${s.cpu_temp_c}°C`;}
+meta();ls('Downloads');loadClip();
+</script>
+</body>
+</html>
+"""
+
+
+def fmt_size(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.1f} {u}" if u != "B" else f"{n} B"
+        n /= 1024.0
+    return ""
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype="text/plain; charset=utf-8"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        if path in ("/", "/index.html"):
+            return self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        if path == "/api/stats":
+            return self._send(200, json.dumps(read_tablet_stats()), "application/json")
+        if path == "/api/pc-stats":
+            try:
+                raw = open(PC_STATS_PATH, "rb").read()
+                return self._send(200, raw, "application/json")
+            except OSError:
+                return self._send(200, "{}", "application/json")
+        if path == "/api/pc-cmd":
+            # PC companion polls & consumes pending media/macro command
+            try:
+                raw = open(PC_CMD_PATH, "rb").read()
+                os.remove(PC_CMD_PATH)
+                return self._send(200, raw, "application/json")
+            except OSError:
+                return self._send(200, "{}", "application/json")
+        if path == "/api/clip":
+            try:
+                return self._send(200, open(CLIP_PATH, "r", encoding="utf-8", errors="replace").read())
+            except OSError:
+                return self._send(200, "")
+        if path == "/api/list":
+            d = (qs.get("dir") or ["Downloads"])[0]
+            full = safe_resolve(d)
+            if not full or not os.path.isdir(full):
+                return self._send(200, json.dumps({"items": []}), "application/json")
+            items = []
+            try:
+                entries = sorted(os.listdir(full), key=lambda n: os.path.getmtime(os.path.join(full, n)), reverse=True)
+            except OSError:
+                entries = []
+            for name in entries[:200]:
+                if name.startswith("."):
+                    continue
+                fp = os.path.join(full, name)
+                if os.path.isfile(fp):
+                    try:
+                        items.append({"name": html.escape(name), "size": fmt_size(os.path.getsize(fp))})
+                    except OSError:
+                        pass
+            return self._send(200, json.dumps({"items": items}), "application/json")
+        if path.startswith("/dl/"):
+            rel = urllib.parse.unquote(path[4:])
+            full = safe_resolve(rel)
+            if not full or not os.path.isfile(full):
+                return self._send(404, "Not found")
+            try:
+                sz = os.path.getsize(full)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(sz))
+                self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(full)}"')
+                self.end_headers()
+                with open(full, "rb") as f:
+                    while True:
+                        chunk = f.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                return
+            except OSError:
+                return self._send(500, "Read error")
+        return self._send(404, "Not found")
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if path == "/api/upload":
+            raw_name = (qs.get("name") or ["upload.bin"])[0]
+            name = os.path.basename(raw_name.replace("\\", "/")).strip()
+            if not name or name in (".", ".."):
+                name = f"upload_{int(time.time())}.bin"
+            dst_dir = os.path.join(USER_HOME, "Downloads")
+            os.makedirs(dst_dir, exist_ok=True)
+            dst = os.path.join(dst_dir, name)
+            try:
+                rem = length
+                with open(dst, "wb") as f:
+                    while rem > 0:
+                        chunk = self.rfile.read(min(65536, rem))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        rem -= len(chunk)
+                try:
+                    os.chown(dst, UID, GID)
+                except OSError:
+                    pass
+                return self._send(200, json.dumps({"ok": True, "path": dst}), "application/json")
+            except OSError as e:
+                return self._send(500, str(e))
+        if path == "/api/clip":
+            body = self.rfile.read(min(length, 65536)).decode("utf-8", "replace")
+            try:
+                with open(CLIP_PATH, "w", encoding="utf-8") as f:
+                    f.write(body)
+                os.chmod(CLIP_PATH, 0o644)
+                return self._send(200, "ok")
+            except OSError as e:
+                return self._send(500, str(e))
+        if path == "/api/pc-push":
+            # Windows companion POSTs JSON: {"cpu":42,"cpu_temp":58,"gpu":31,"gpu_temp":52,"ram":61,"fps":144,"track":"Song - Artist"}
+            body = self.rfile.read(min(length, 16384))
+            try:
+                obj = json.loads(body.decode("utf-8"))
+                obj["ts"] = int(time.time())
+                tmp = PC_STATS_PATH + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(obj, f)
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, PC_STATS_PATH)
+                return self._send(200, '{"ok":true}', "application/json")
+            except Exception as e:
+                return self._send(400, str(e))
+        return self._send(404, "Not found")
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    srv.serve_forever()

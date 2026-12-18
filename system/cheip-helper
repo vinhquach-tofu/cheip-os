@@ -668,15 +668,59 @@ case "${1:-}" in
 		esac
 		;;
 	usb)
-		# File transfer over the cable (MTP): Settings > Connected devices
+		# File transfer (MTP), USB HID Macro Deck/Touchpad, and USB Wi-Fi Tethering
 		mkdir -p /var/lib/cheip
-		echo "== $(date) helper usb $2 $3" >> /var/log/cheip-usb-files.txt
+		echo "== $(date) helper usb ${2:-} ${3:-}" >> /var/log/cheip-usb-files.txt
 		case "${2:-} ${3:-}" in
-			"files on") touch /var/lib/cheip/mtp ;;
-			"files off") rm -f /var/lib/cheip/mtp ;;
-			*) echo "uso: usb files on|off" >&2; exit 2 ;;
+			"files on") touch /var/lib/cheip/mtp; /usr/libexec/cheip/cheip-usb files ;;
+			"files off") rm -f /var/lib/cheip/mtp; /usr/libexec/cheip/cheip-usb files ;;
+			"hid on") touch /var/lib/cheip/usb-hid; /usr/libexec/cheip/cheip-usb hid ;;
+			"hid off") rm -f /var/lib/cheip/usb-hid; /usr/libexec/cheip/cheip-usb hid ;;
+			"tether on")
+				USB_IF=$(cat /sys/kernel/config/usb_gadget/cheip/functions/ncm.cheip/ifname 2>/dev/null || echo usb0)
+				WAN_IF=$(ip route 2>/dev/null | awk '/^default/ {for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+				[ -n "$WAN_IF" ] || WAN_IF=wlan0
+				echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
+				if command -v iptables >/dev/null 2>&1; then
+					iptables -t nat -C POSTROUTING -s 172.16.42.0/24 -o "$WAN_IF" -j MASQUERADE 2>/dev/null || \
+						iptables -t nat -A POSTROUTING -s 172.16.42.0/24 -o "$WAN_IF" -j MASQUERADE 2>/dev/null || true
+					iptables -C FORWARD -i "$USB_IF" -o "$WAN_IF" -j ACCEPT 2>/dev/null || \
+						iptables -A FORWARD -i "$USB_IF" -o "$WAN_IF" -j ACCEPT 2>/dev/null || true
+					iptables -C FORWARD -i "$WAN_IF" -o "$USB_IF" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
+						iptables -A FORWARD -i "$WAN_IF" -o "$USB_IF" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+				elif command -v nft >/dev/null 2>&1; then
+					nft add table ip cheip_nat 2>/dev/null || true
+					nft 'add chain ip cheip_nat postrouting { type nat hook postrouting priority 100 ; }' 2>/dev/null || true
+					nft flush chain ip cheip_nat postrouting 2>/dev/null || true
+					nft add rule ip cheip_nat postrouting ip saddr 172.16.42.0/24 oifname "$WAN_IF" masquerade 2>/dev/null || true
+				fi
+				# Advertise gateway & DNS in udhcpd without breaking 172.16.42.1 SSH
+				if [ -n "$USB_IF" ]; then
+					pkill -f cheip-udhcpd.conf 2>/dev/null || true
+					cat > /run/cheip-udhcpd.conf <<CONF
+start 172.16.42.2
+end 172.16.42.20
+interface $USB_IF
+option subnet 255.255.255.0
+option router 172.16.42.1
+option dns 1.1.1.1 8.8.8.8
+lease_file /run/cheip-udhcpd.leases
+CONF
+					udhcpd -f /run/cheip-udhcpd.conf >/dev/null 2>&1 &
+				fi
+				touch /var/lib/cheip/usb-tether
+				;;
+			"tether off")
+				rm -f /var/lib/cheip/usb-tether
+				echo 0 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
+				if command -v iptables >/dev/null 2>&1; then
+					iptables -t nat -F POSTROUTING 2>/dev/null || true
+				elif command -v nft >/dev/null 2>&1; then
+					nft delete table ip cheip_nat 2>/dev/null || true
+				fi
+				;;
+			*) echo "uso: usb files|hid|tether on|off" >&2; exit 2 ;;
 		esac
-		/usr/libexec/cheip/cheip-usb files
 		;;
 	saver)
 		# Battery Saver for real: CPU capped at 787 MHz, cores 3 and 4 off,
@@ -1012,12 +1056,16 @@ PY
 		[ -n "$pols" ] || pols=$C/cpu0/cpufreq
 		top=$(pol_top $C/cpu0/cpufreq)
 		share=
+		prof=$(cat /var/lib/cheip/profile 2>/dev/null || echo balanced)
 		case "$p" in
 			low) share=67 ;;
 			medium) share=92 ;;
 			''|*[!0-9]*) share= ;;
 			*) [ "$top" -gt 0 ] && share=$((p * 100 / top)) ;;
 		esac
+		if [ "$prof" = cool ] && [ -z "$share" ]; then
+			share=72
+		fi
 		cores=on
 		[ -e /var/lib/cheip/saver ] && { cores=off; share=67; }
 		# screen off: half the cores are enough for calls, messages and
@@ -1074,11 +1122,14 @@ PY
 			elif [ $cores = off ]; then
 				# battery saver: second step cap, lowest floor
 				gmax=$s2; gmin=$lo; poll=50
+			elif [ "$prof" = cool ]; then
+				# cool profile: cap GPU at step 2/mid, low floor
+				gmax=$s2; gmin=$lo; poll=30
+			elif [ "$prof" = performance ]; then
+				# 60 FPS performance profile: fast ramp & higher GPU floor
+				gmax=$hi; gmin=$s2; poll=10
 			else
-				# awake normal: keep GPU floor at 2nd step (e.g. 216 MHz on Adreno 504)
-				# so Frame 1 of any swipe never stalls at 19.2 MHz XO clock while HW
-				# runtime-PM still suspends the GPU after 66 ms idle; 15 ms polling
-				# ramps to top speed within 1 frame.
+				# awake balanced: keep GPU floor at 2nd step (e.g. 216 MHz on Adreno 504)
 				gmax=$hi; gmin=$s2; poll=15
 			fi
 			# Write min_freq <= max_freq safely in both ramp-up and ramp-down directions
@@ -1131,8 +1182,14 @@ PY
 				[ "$(iw dev "$dev" get power_save 2>/dev/null | awk '{print $3}' || true)" = "$ps" ] || iw dev "$dev" set power_save "$ps" 2>/dev/null || true
 			done
 		fi
-		# Battery Saver: the clock may rest low with the screen on too
+		# Battery Saver / Cool profile: CPU clock may rest low with screen on
 		[ -e /var/lib/cheip/saver ] && min=300000
+		if [ "${2}" = on ] && [ ! -e /var/lib/cheip/saver ]; then
+			case "$(cat /var/lib/cheip/profile 2>/dev/null || echo balanced)" in
+				cool)        min=300000 ;;
+				performance) min=1094400 ;;
+			esac
+		fi
 		for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
 			[ -w "$f" ] && echo "$min" > "$f" 2>/dev/null || true
 		done
@@ -1170,10 +1227,343 @@ PY
 		# clock is left alone (cheip-shell.initd checks the flag)
 		case "${2:-}" in
 			on) rm -f /var/lib/cheip/manual-time
-			    timeout 20 busybox ntpd -n -q -p pool.ntp.org >/dev/null 2>&1 && date +%s > /var/lib/cheip/last-time || true ;;
+			    if timeout 15 busybox ntpd -n -q -p pool.ntp.org -p time.google.com -p time.cloudflare.com >/dev/null 2>&1; then
+			        mkdir -p /var/lib/cheip
+			        date +%s > /var/lib/cheip/last-time
+			        hwclock -w 2>/dev/null || true
+			    fi ;;
+			sync)
+			    [ ! -e /var/lib/cheip/manual-time ] || exit 0
+			    if timeout 15 busybox ntpd -n -q -p pool.ntp.org -p time.google.com -p time.cloudflare.com >/dev/null 2>&1; then
+			        mkdir -p /var/lib/cheip
+			        date +%s > /var/lib/cheip/last-time
+			        hwclock -w 2>/dev/null || true
+			    fi ;;
 			off) mkdir -p /var/lib/cheip; : > /var/lib/cheip/manual-time ;;
-			*) echo "uso: autotime on|off" >&2; exit 2 ;;
+			*) echo "uso: autotime on|off|sync" >&2; exit 2 ;;
 		esac
+		;;
+	profile)
+		# 3-mode performance & thermal profile: cool | balanced | performance
+		mkdir -p /var/lib/cheip
+		case "${2:-}" in
+			cool)        echo cool > /var/lib/cheip/profile; _ct=52000; _gt=50000 ;;
+			balanced)    echo balanced > /var/lib/cheip/profile; _ct=58000; _gt=56000 ;;
+			performance) echo performance > /var/lib/cheip/profile; _ct=63000; _gt=61000 ;;
+			*) echo "uso: profile cool|balanced|performance" >&2; exit 2 ;;
+		esac
+		for z in /sys/class/thermal/thermal_zone*; do
+			[ -d "$z" ] || continue
+			zt=$(cat "$z/type" 2>/dev/null || true)
+			case "$zt" in
+				cpuss*|cpu*) _t=$_ct ;;
+				gpu*)        _t=$_gt ;;
+				*)           continue ;;
+			esac
+			for tp in "$z"/trip_point_*_type; do
+				[ -r "$tp" ] || continue
+				[ "$(cat "$tp" 2>/dev/null || true)" = passive ] && echo "$_t" > "${tp%_type}_temp" 2>/dev/null || true
+			done
+		done
+		exec "$0" cpu-apply
+		;;
+	charge-limit)
+		# Battery charge limit protection (80% / 85% / off) for SM-T295 pmi632-charger / smb2
+		mkdir -p /var/lib/cheip
+		F=/var/lib/cheip/charge-limit
+		set_chg() {
+			# $1 = 1 allow charging, 0 suspend charging
+			for p in /sys/class/power_supply/*; do
+				[ -d "$p" ] || continue
+				if [ -w "$p/input_suspend" ]; then
+					[ "$1" = 1 ] && echo 0 > "$p/input_suspend" 2>/dev/null || echo 1 > "$p/input_suspend" 2>/dev/null || true
+				fi
+				if [ -w "$p/charging_enabled" ]; then
+					echo "$1" > "$p/charging_enabled" 2>/dev/null || true
+				fi
+				if [ -w "$p/battery_charging_enabled" ]; then
+					echo "$1" > "$p/battery_charging_enabled" 2>/dev/null || true
+				fi
+			done
+		}
+		case "${2:-}" in
+			off|0|100)
+				rm -f "$F"
+				set_chg 1
+				;;
+			80|85|90)
+				echo "$2" > "$F"
+				;;
+			apply) ;;
+			*) echo "uso: charge-limit off|80|85|apply" >&2; exit 2 ;;
+		esac
+		if [ -s "$F" ]; then
+			LIM=$(cat "$F" 2>/dev/null || echo 100)
+			CAP=""
+			for p in /sys/class/power_supply/*; do
+				[ "$(cat "$p/type" 2>/dev/null || true)" = Battery ] || continue
+				[ -r "$p/capacity" ] && { CAP=$(cat "$p/capacity" 2>/dev/null || true); break; }
+			done
+			case "$CAP" in
+				''|*[!0-9]*) ;;
+				*)
+					if [ "$CAP" -ge "$LIM" ]; then
+						set_chg 0
+					elif [ "$CAP" -le $((LIM - 3)) ]; then
+						set_chg 1
+					fi
+					;;
+			esac
+		fi
+		;;
+	adblock)
+		# Zero-RAM system-wide ad & tracker blocker via /etc/hosts markers
+		mkdir -p /var/lib/cheip
+		M1="# CHEIP-ADBLOCK-START"
+		M2="# CHEIP-ADBLOCK-END"
+		strip_hosts() {
+			if grep -q "^$M1$" /etc/hosts 2>/dev/null; then
+				awk -v s="$M1" -v e="$M2" '$0==s{skip=1;next} $0==e{skip=0;next} !skip{print}' /etc/hosts > "$TMPD/hosts"
+				cp "$TMPD/hosts" /etc/hosts
+			fi
+		}
+		case "${2:-}" in
+			on)
+				CACHE=/var/lib/cheip/adblock.hosts
+				if [ ! -s "$CACHE" ] || [ -n "$(find "$CACHE" -mtime +7 2>/dev/null)" ]; then
+					# Compact well-known AdAway hosts list (~400 KB) with safe offline fallback
+					if timeout 20 wget -qO "$TMPD/raw" "https://adaway.org/hosts.txt" 2>/dev/null && grep -q "127.0.0.1" "$TMPD/raw"; then
+						awk '/^(127\.0\.0\.1|0\.0\.0\.0)[ \t]+[A-Za-z0-9.-]+/ && $2 !~ /^(localhost|localhost\.localdomain|local|broadcasthost)$/ {print "0.0.0.0 " $2}' "$TMPD/raw" | sort -u > "$CACHE"
+					fi
+				fi
+				if [ ! -s "$CACHE" ]; then
+					cat > "$CACHE" <<-'EOF'
+0.0.0.0 doubleclick.net
+0.0.0.0 googleadservices.com
+0.0.0.0 googlesyndication.com
+0.0.0.0 pagead2.googlesyndication.com
+0.0.0.0 adservice.google.com
+0.0.0.0 ads.youtube.com
+0.0.0.0 google-analytics.com
+0.0.0.0 ssl.google-analytics.com
+0.0.0.0 graph.facebook.com
+0.0.0.0 pixel.facebook.com
+0.0.0.0 an.facebook.com
+0.0.0.0 ads.tiktok.com
+0.0.0.0 analytics.tiktok.com
+0.0.0.0 ad.doubleclick.net
+0.0.0.0 stats.g.doubleclick.net
+0.0.0.0 app-measurement.com
+0.0.0.0 firebaselogging-pa.googleapis.com
+0.0.0.0 ads.mopub.com
+0.0.0.0 unityads.unity3d.com
+0.0.0.0 config.unityads.unity3d.com
+0.0.0.0 adcolony.com
+0.0.0.0 applovin.com
+0.0.0.0 d.applovin.com
+0.0.0.0 taboola.com
+0.0.0.0 outbrain.com
+0.0.0.0 scorecardresearch.com
+0.0.0.0 hotjar.com
+0.0.0.0 mixpanel.com
+0.0.0.0 amplitude.com
+0.0.0.0 branch.io
+0.0.0.0 adjust.com
+0.0.0.0 appsflyer.com
+0.0.0.0 sentry.io
+0.0.0.0 telemetry.mozilla.org
+0.0.0.0 ads.reddit.com
+0.0.0.0 events.redditmedia.com
+0.0.0.0 ads-api.twitter.com
+0.0.0.0 ads.linkedin.com
+0.0.0.0 amazon-adsystem.com
+0.0.0.0 aax.amazon-adsystem.com
+EOF
+				fi
+				strip_hosts
+				{ printf '\n%s\n' "$M1"; cat "$CACHE"; printf '%s\n' "$M2"; } >> /etc/hosts
+				touch /var/lib/cheip/adblock-on
+				wc -l < "$CACHE"
+				;;
+			off)
+				strip_hosts
+				rm -f /var/lib/cheip/adblock-on
+				;;
+			status)
+				[ -e /var/lib/cheip/adblock-on ] && echo on || echo off
+				;;
+			*) echo "uso: adblock on|off|status" >&2; exit 2 ;;
+		esac
+		;;
+	clean-ram)
+		# 1-tap Clean RAM & Cool Down: stop idle Waydroid, drop page caches, compact RAM
+		before=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+		if [ "${2:-}" = stop-android ] && [ -e /var/lib/waydroid/lxc/waydroid/config ]; then
+			rc-service waydroid-container stop >/dev/null 2>&1 || lxc-stop -P /var/lib/waydroid/lxc -n waydroid -k >/dev/null 2>&1 || true
+		fi
+		sync
+		echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+		[ -w /proc/sys/vm/compact_memory ] && echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+		after=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+		freed=$((after - before))
+		[ "$freed" -lt 0 ] && freed=0
+		tmax=0
+		for z in /sys/class/thermal/thermal_zone*; do
+			case "$(cat "$z/type" 2>/dev/null || true)" in
+				*cpu*|*cpuss*)
+					t=$(cat "$z/temp" 2>/dev/null || echo 0)
+					t=$((t / 1000))
+					[ "$t" -gt "$tmax" ] && tmax=$t
+					;;
+			esac
+		done
+		echo "freed=$freed avail=$after temp=$tmax"
+		;;
+	rec)
+		# Lightweight hardware-accelerated screen recorder (Qualcomm Venus /dev/video7 or libx264 fallback)
+		PIDF=/run/cheip-rec.pid
+		case "${2:-}" in
+			start)
+				OUT="${3:-}"
+				case "$OUT" in
+					*..*|'') echo "bad output path" >&2; exit 2 ;;
+					/home/*/Movies/*.mp4|/tmp/*.mp4) ;;
+					*) echo "bad output path" >&2; exit 2 ;;
+				esac
+				[ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && exit 0
+				command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg missing" >&2; exit 1; }
+				mkdir -p "$(dirname "$OUT")"
+				ENC="libx264 -preset ultrafast -crf 26"
+				if [ -e /dev/video7 ] && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_v4l2m2m; then
+					ENC="h264_v4l2m2m -b:v 3500k"
+				fi
+				# shellcheck disable=SC2086
+				setsid sh -c "exec ffmpeg -y -loglevel error -f kmsgrab -framerate 24 -i - -vf 'hwdownload,format=bgr0,format=nv12' -c:v $ENC -movflags +faststart '$OUT'" >/var/log/cheip-rec.log 2>&1 &
+				echo $! > "$PIDF"
+				;;
+			stop)
+				if [ -s "$PIDF" ]; then
+					P=$(cat "$PIDF" 2>/dev/null || true)
+					[ -n "$P" ] && kill -INT "$P" 2>/dev/null || true
+					i=0; while [ -n "$P" ] && kill -0 "$P" 2>/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
+					[ -n "$P" ] && kill -9 "$P" 2>/dev/null || true
+					rm -f "$PIDF"
+				fi
+				;;
+			status)
+				[ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && echo running || echo stopped
+				;;
+			*) echo "uso: rec start PATH|stop|status" >&2; exit 2 ;;
+		esac
+		;;
+	webdrop)
+		# On-demand AirDrop-style Web File Drop & PC Companion server (0 MB RAM when off)
+		PIDF=/run/cheip-webdrop.pid
+		case "${2:-}" in
+			start)
+				if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+					echo running; exit 0
+				fi
+				if [ -x /usr/libexec/cheip/cheip-webdrop ]; then
+					setsid python3 /usr/libexec/cheip/cheip-webdrop >/var/log/cheip-webdrop.log 2>&1 &
+					echo $! > "$PIDF"
+					echo started
+				else
+					echo "cheip-webdrop missing" >&2; exit 1
+				fi
+				;;
+			stop)
+				if [ -s "$PIDF" ]; then
+					kill "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null || true
+					rm -f "$PIDF"
+				fi
+				pkill -f "/usr/libexec/cheip/cheip-webdrop" 2>/dev/null || true
+				echo stopped
+				;;
+			status)
+				if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+					echo running
+				else
+					echo stopped
+				fi
+				;;
+			*) echo "uso: webdrop start|stop|status" >&2; exit 2 ;;
+		esac
+		;;
+	net)
+		# Legitimate Home Network Diagnostics (Channel Analyzer, LAN Discovery, Saved Wi-Fi Share)
+		case "${2:-}" in
+			wifi-analyze)
+				nmcli dev wifi rescan >/dev/null 2>&1 || true
+				sleep 1
+				nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list 2>/dev/null | head -n 40
+				;;
+			lan-scan)
+				IF=$(ip -4 route 2>/dev/null | awk '/^default/ {for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+				[ -n "$IF" ] || IF=wlan0
+				CIDR=$(ip -4 -o addr show dev "$IF" 2>/dev/null | awk '{print $4; exit}')
+				PRE=$(echo "$CIDR" | awk -F'[./]' '{if(NF>=4) print $1"."$2"."$3}')
+				if [ -n "$PRE" ]; then
+					# Lightweight parallel ping sweep (bounded, 1 packet, 1s wait) to populate ARP table
+					i=1
+					while [ $i -le 254 ]; do
+						ping -c 1 -W 1 "${PRE}.${i}" >/dev/null 2>&1 &
+						if [ $((i % 32)) -eq 0 ]; then wait; fi
+						i=$((i + 1))
+					done
+					wait
+				fi
+				ip neigh show dev "$IF" 2>/dev/null | awk '$4=="lladdr" && $6!="FAILED" {print $1 "|" $5 "|" $6}' | head -n 64
+				;;
+			wifi-pass)
+				SSID=$(nmcli -t -f ACTIVE,SSID dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
+				[ -n "$SSID" ] || { echo "Not connected"; exit 1; }
+				PSK=$(nmcli -s -g 802-11-wireless-security.psk connection show "$SSID" 2>/dev/null || true)
+				printf '%s|%s\n' "$SSID" "$PSK"
+				;;
+			*) echo "uso: net wifi-analyze|lan-scan|wifi-pass" >&2; exit 2 ;;
+		esac
+		;;
+	update-gtolte)
+		# 1-tap OTA update directly from vinhquach-tofu/cheip-os GitHub Release (gtolte-dev)
+		P=/run/cheip-update-progress
+		L=/var/log/cheip-update.txt
+		BASE="https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev"
+		echo "0/100" > "$P"
+		echo "== $(date) gtolte-dev OTA" >> "$L"
+		mkdir -p /var/lib/cheip
+		echo "10/100" >> "$P"
+		wget -q -T 30 -O "$TMPD/shell.sha256" "$BASE/cheip-shell-aarch64-skia.sha256" >> "$L" 2>&1 || { echo "failed to fetch sha256" >> "$L"; exit 1; }
+		WANT=$(awk '{print $1; exit}' "$TMPD/shell.sha256")
+		case "$WANT" in
+			''|*[!0-9a-fA-F]*) echo "bad sha256" >> "$L"; exit 1 ;;
+		esac
+		echo "20/100" >> "$P"
+		wget -q -T 120 -O "$TMPD/cheip-shell" "$BASE/cheip-shell-aarch64-skia" >> "$L" 2>&1 || { echo "failed to download shell" >> "$L"; exit 1; }
+		echo "65/100" >> "$P"
+		GOT=$(sha256sum "$TMPD/cheip-shell" | awk '{print $1}')
+		if [ "$GOT" != "$WANT" ]; then
+			echo "checksum mismatch: got $GOT want $WANT" >> "$L"
+			exit 1
+		fi
+		install -m 755 "$TMPD/cheip-shell" /usr/bin/cheip-shell.new
+		mv -f /usr/bin/cheip-shell.new /usr/bin/cheip-shell
+		echo "$WANT" > /var/lib/cheip/gtolte-shell.sha256
+		echo "80/100" >> "$P"
+		# Also update system helper scripts if published on the same release
+		if wget -q -T 20 -O "$TMPD/scripts.sha256" "$BASE/gtolte-system-scripts.tar.gz.sha256" 2>/dev/null; then
+			SWANT=$(awk '{print $1; exit}' "$TMPD/scripts.sha256")
+			if wget -q -T 40 -O "$TMPD/scripts.tar.gz" "$BASE/gtolte-system-scripts.tar.gz" 2>/dev/null; then
+				SGOT=$(sha256sum "$TMPD/scripts.tar.gz" | awk '{print $1}')
+				if [ -n "$SWANT" ] && [ "$SGOT" = "$SWANT" ]; then
+					tar -xzf "$TMPD/scripts.tar.gz" -C / >> "$L" 2>&1 || true
+					echo "$SWANT" > /var/lib/cheip/gtolte-scripts.sha256
+				fi
+			fi
+		fi
+		sync
+		echo "100/100" >> "$P"
+		echo "== $(date) gtolte-dev OTA OK ($WANT)" >> "$L"
 		;;
 	tz)
 		# Area/City only, and it must exist

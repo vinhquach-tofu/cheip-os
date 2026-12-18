@@ -1,0 +1,521 @@
+// Gadgets & PC Companion Hub: USB HID Macro Deck / Numpad / Touchpad,
+// Wi-Fi Web File Drop, PC Sensor Panel & Media Remote, Home Network Tools,
+// StandBy Desk Clock / Photo Frame, E-Reader preset & Quick System controls.
+import { Theme } from "theme.slint";
+import { Sys, Shell, GadgetsG } from "data.slint";
+import { Icon, Icons, StatusBar, PillButton, Switch, Segmented, Field, NavBar, AppGear } from "components.slint";
+
+component MacroKey inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> accent: false;
+    callback tap();
+    border-radius: ta.pressed ? 12px : 18px;
+    background: ta.pressed ? Theme.primary : (root.accent ? Theme.secondary-container : Theme.container-high);
+    animate border-radius { duration: 200ms; easing: Theme.ease; }
+    VerticalLayout {
+        alignment: center; spacing: 2px; padding: 6px;
+        Text {
+            text: root.label;
+            color: ta.pressed ? Theme.on-primary : (root.accent ? Theme.on-secondary-container : Theme.on-surface);
+            font-family: Theme.body; font-size: 14px; font-weight: 700; horizontal-alignment: center; overflow: elide;
+        }
+        if root.sub != "": Text {
+            text: root.sub;
+            color: ta.pressed ? Theme.on-primary.with-alpha(0.85) : Theme.on-surface-variant;
+            font-family: Theme.body; font-size: 11px; horizontal-alignment: center; overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { Shell.haptic(); } }
+        clicked => { root.tap(); }
+    }
+}
+
+component GCard inherits Rectangle {
+    border-radius: 24px;
+    background: Theme.container-high;
+}
+
+export component GadgetsApp inherits Rectangle {
+    background: Theme.surface;
+    property <bool> land: root.width > root.height;
+    property <length> rail-w: root.land ? 84px : 0px;
+    property <length> bar-h: root.land ? 0px : 80px;
+
+    // Poll live tablet temp / PC stats ONLY while this app is open (0 MB idle RAM)
+    Timer { interval: 2s; running: true; triggered => { GadgetsG.refresh-stats(); } }
+    init => { GadgetsG.refresh-stats(); }
+
+    StatusBar { y: 0; width: parent.width; }
+
+    // Header
+    Text {
+        x: root.rail-w + 20px; y: 36px;
+        text: @tr("Gadgets & PC Tools");
+        color: Theme.on-surface; font-family: Theme.display; font-size: 26px; font-weight: 500;
+    }
+    AppGear { x: root.width - 54px; y: 32px; app: "gadgets"; }
+
+    // Main content area
+    Flickable {
+        x: root.rail-w + 14px; y: 80px;
+        width: root.width - root.rail-w - 28px;
+        height: root.height - 80px - root.bar-h - 8px;
+        viewport-height: content.preferred-height + 28px;
+
+        content := VerticalLayout {
+            width: parent.width;
+            spacing: 12px;
+            alignment: start;
+
+            // ==================== TAB 0: USB HID MACRO DECK / NUMPAD / TOUCHPAD ====================
+            if GadgetsG.tab == 0: VerticalLayout {
+                spacing: 12px;
+                GCard {
+                    height: 76px;
+                    VerticalLayout {
+                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 2px;
+                        Text { text: @tr("USB HID PC Mode"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+                        Text { text: GadgetsG.hid-status; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                    }
+                    Switch { x: parent.width - 68px; y: 22px; on: Sys.usb-hid; toggled(v) => { GadgetsG.toggle-hid(v); } }
+                }
+
+                Segmented {
+                    items: [@tr("Macro Deck"), @tr("Numpad"), @tr("Touchpad")];
+                    selected <=> GadgetsG.hid-sub;
+                    height: 44px;
+                }
+
+                // Macro Deck 4x3 grid (Stream Deck style)
+                if GadgetsG.hid-sub == 0: VerticalLayout {
+                    spacing: 8px;
+                    for row in [
+                        [
+                            { id: "copy", l: "Copy", s: "Ctrl+C", a: false },
+                            { id: "paste", l: "Paste", s: "Ctrl+V", a: false },
+                            { id: "undo", l: "Undo", s: "Ctrl+Z", a: false },
+                            { id: "shot", l: "Snip", s: "Win+Shift+S", a: true },
+                        ],
+                        [
+                            { id: "prev", l: "Prev", s: "Media", a: false },
+                            { id: "play", l: "Play/Pause", s: "Space", a: true },
+                            { id: "next", l: "Next", s: "Media", a: false },
+                            { id: "mute", l: "Mute Mic", s: "Ctrl+Shift+M", a: false },
+                        ],
+                        [
+                            { id: "alttab", l: "Switch", s: "Alt+Tab", a: false },
+                            { id: "taskmgr", l: "Task Mgr", s: "Ctrl+Shift+Esc", a: false },
+                            { id: "term", l: "Terminal", s: "Win+X", a: false },
+                            { id: "lock", l: "Lock PC", s: "Win+L", a: true },
+                        ],
+                    ]: HorizontalLayout {
+                        spacing: 8px; height: 68px;
+                        for k in row: MacroKey {
+                            label: k.l; sub: k.s; accent: k.a;
+                            tap => { GadgetsG.hid-macro(k.id); }
+                        }
+                    }
+                }
+
+                // USB Numpad 4x4 grid
+                if GadgetsG.hid-sub == 1: VerticalLayout {
+                    spacing: 8px;
+                    for row in [
+                        [{ id: "kp_7", l: "7", a: false }, { id: "kp_8", l: "8", a: false }, { id: "kp_9", l: "9", a: false }, { id: "kp_bs", l: "⌫", a: true }],
+                        [{ id: "kp_4", l: "4", a: false }, { id: "kp_5", l: "5", a: false }, { id: "kp_6", l: "6", a: false }, { id: "kp_div", l: "/", a: true }],
+                        [{ id: "kp_1", l: "1", a: false }, { id: "kp_2", l: "2", a: false }, { id: "kp_3", l: "3", a: false }, { id: "kp_mul", l: "*", a: true }],
+                        [{ id: "kp_0", l: "0", a: false }, { id: "kp_dot", l: ".", a: false }, { id: "kp_minus", l: "-", a: true }, { id: "kp_enter", l: "Enter", a: true }],
+                    ]: HorizontalLayout {
+                        spacing: 8px; height: 60px;
+                        for k in row: MacroKey {
+                            label: k.l; sub: ""; accent: k.a;
+                            tap => { GadgetsG.hid-macro(k.id); }
+                        }
+                    }
+                }
+
+                // USB Touchpad & Drawing Pad
+                if GadgetsG.hid-sub == 2: VerticalLayout {
+                    spacing: 8px;
+                    pad := Rectangle {
+                        height: root.land ? 220px : 260px;
+                        border-radius: 24px;
+                        background: Theme.container;
+                        border-width: 1px; border-color: Theme.outline-variant;
+                        property <length> lx: 0px;
+                        property <length> ly: 0px;
+                        property <bool> moved-far: false;
+                        Text {
+                            text: @tr("Touchpad Surface · Slide to move cursor, tap to click");
+                            color: Theme.on-surface-variant.with-alpha(0.6);
+                            font-family: Theme.body; font-size: 13px;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        TouchArea {
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down) {
+                                    pad.lx = self.mouse-x;
+                                    pad.ly = self.mouse-y;
+                                    pad.moved-far = false;
+                                } else if (ev.kind == PointerEventKind.up && !pad.moved-far) {
+                                    GadgetsG.hid-mouse-click(1);
+                                }
+                            }
+                            moved => {
+                                let dx = round((self.mouse-x - pad.lx) / 1px);
+                                let dy = round((self.mouse-y - pad.ly) / 1px);
+                                if (abs(dx) >= 2 || abs(dy) >= 2) {
+                                    pad.moved-far = true;
+                                    pad.lx = self.mouse-x;
+                                    pad.ly = self.mouse-y;
+                                    GadgetsG.hid-mouse-move(dx * 2, dy * 2);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px; height: 52px;
+                        MacroKey { label: @tr("Left Click"); sub: ""; tap => { GadgetsG.hid-mouse-click(1); } }
+                        MacroKey { label: @tr("Scroll Up"); sub: ""; accent: true; tap => { GadgetsG.hid-mouse-scroll(3); } }
+                        MacroKey { label: @tr("Scroll Dn"); sub: ""; accent: true; tap => { GadgetsG.hid-mouse-scroll(-3); } }
+                        MacroKey { label: @tr("Right Click"); sub: ""; tap => { GadgetsG.hid-mouse-click(2); } }
+                    }
+                }
+            }
+
+            // ==================== TAB 1: PC COMPANION (WEB DROP, SENSORS, MEDIA, MONITOR) ====================
+            if GadgetsG.tab == 1: VerticalLayout {
+                spacing: 12px;
+                // AirDrop-style Web File Drop
+                GCard {
+                    height: Sys.webdrop-on ? 104px : 76px;
+                    VerticalLayout {
+                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 3px;
+                        Text { text: @tr("Wi-Fi Web File Drop"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+                        Text {
+                            text: Sys.webdrop-on ? Sys.webdrop-url : @tr("Off (0 MB RAM) · Toggle on to send/receive files in PC browser");
+                            color: Sys.webdrop-on ? Theme.primary : Theme.on-surface-variant;
+                            font-family: Theme.body; font-size: 13px; wrap: word-wrap;
+                        }
+                    }
+                    Switch { x: parent.width - 68px; y: 22px; on: Sys.webdrop-on; toggled(v) => { GadgetsG.toggle-webdrop(v); } }
+                }
+
+                // USB Wi-Fi Tethering
+                GCard {
+                    height: 76px;
+                    VerticalLayout {
+                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 2px;
+                        Text { text: @tr("USB Wi-Fi Tethering"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+                        Text { text: @tr("Share tablet Wi-Fi to PC over USB cable (keeps SSH)"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                    }
+                    Switch { x: parent.width - 68px; y: 22px; on: Sys.usb-tether; toggled(v) => { GadgetsG.toggle-tether(v); } }
+                }
+
+                // PC Sensor Panel
+                GCard {
+                    height: 152px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        HorizontalLayout {
+                            Text { text: @tr("PC Sensor Panel"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 700; horizontal-stretch: 1; }
+                            Text { text: GadgetsG.pc-online ? @tr("Live") : @tr("Waiting on :8080/api/pc-push"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; height: 84px;
+                            for stat in [
+                                { k: "CPU", v: GadgetsG.pc-cpu },
+                                { k: "GPU", v: GadgetsG.pc-gpu },
+                                { k: "RAM", v: GadgetsG.pc-ram },
+                                { k: "FPS", v: GadgetsG.pc-fps },
+                            ]: Rectangle {
+                                border-radius: 16px; background: Theme.container-lowest;
+                                VerticalLayout {
+                                    alignment: center; spacing: 4px; padding: 6px;
+                                    Text { text: stat.k; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
+                                    Text { text: stat.v; color: Theme.on-surface; font-family: Theme.display; font-size: 18px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // PC Media Remote
+                GCard {
+                    height: 122px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text { text: @tr("PC Media Remote · ") + GadgetsG.pc-track; color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; overflow: elide; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 50px;
+                            MacroKey { label: "⏮"; sub: ""; tap => { GadgetsG.pc-media("prev"); } }
+                            MacroKey { label: "⏯"; sub: ""; accent: true; tap => { GadgetsG.pc-media("play"); } }
+                            MacroKey { label: "⏭"; sub: ""; tap => { GadgetsG.pc-media("next"); } }
+                            MacroKey { label: "Vol −"; sub: ""; tap => { GadgetsG.pc-media("voldown"); } }
+                            MacroKey { label: "Vol +"; sub: ""; tap => { GadgetsG.pc-media("volup"); } }
+                        }
+                    }
+                }
+
+                // Secondary Monitor Fullscreen Client Launcher
+                GCard {
+                    height: 130px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text { text: @tr("Secondary Monitor Client (Deskreen / VNC / Stream URL)"); color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 52px;
+                            Field { horizontal-stretch: 1; placeholder: "http://172.16.42.2:3131"; text <=> GadgetsG.monitor-url; accepted(u) => { GadgetsG.open-monitor(u); } }
+                            PillButton { label: @tr("Open"); icon: Icons.cast-f; solid: true; clicked => { GadgetsG.open-monitor(GadgetsG.monitor-url); } }
+                        }
+                    }
+                }
+            }
+
+            // ==================== TAB 2: HOME NETWORK DIAGNOSTICS (LEGITIMATE TOOLS) ====================
+            if GadgetsG.tab == 2: VerticalLayout {
+                spacing: 12px;
+                // Wake-on-LAN PC Waker
+                GCard {
+                    height: GadgetsG.wol-status != "" ? 156px : 132px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        Text { text: @tr("Wake-on-LAN (1-Tap Wake PC)"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 52px;
+                            Field { horizontal-stretch: 1; placeholder: "AA:BB:CC:DD:EE:FF"; text <=> GadgetsG.wol-mac; accepted(m) => { GadgetsG.send-wol(m); } }
+                            PillButton { label: @tr("Wake PC"); icon: Icons.power-f; solid: true; clicked => { GadgetsG.send-wol(GadgetsG.wol-mac); } }
+                        }
+                        if GadgetsG.wol-status != "": Text { text: GadgetsG.wol-status; color: Theme.primary; font-family: Theme.body; font-size: 13px; overflow: elide; }
+                    }
+                }
+
+                // Ping Diagnostic Tool
+                GCard {
+                    height: GadgetsG.ping-result != "" ? 168px : 132px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        Text { text: @tr("Ping Host / Latency Check"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 52px;
+                            Field { horizontal-stretch: 1; placeholder: "1.1.1.1 or 192.168.1.1"; text <=> GadgetsG.ping-host; accepted(h) => { GadgetsG.run-ping(h); } }
+                            PillButton { label: GadgetsG.ping-busy ? @tr("…") : @tr("Ping"); solid: true; clicked => { GadgetsG.run-ping(GadgetsG.ping-host); } }
+                        }
+                        if GadgetsG.ping-result != "": Text { text: GadgetsG.ping-result; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+
+                // Saved Wi-Fi Password Share
+                GCard {
+                    height: GadgetsG.wifi-pass-info != "" ? 106px : 72px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 6px;
+                        HorizontalLayout {
+                            Text { text: @tr("Current Wi-Fi Credentials"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                            PillButton { label: @tr("Show & Copy"); icon: Icons.lock-f; active: true; clicked => { GadgetsG.show-wifi-pass(); } }
+                        }
+                        if GadgetsG.wifi-pass-info != "": Text { text: GadgetsG.wifi-pass-info; color: Theme.primary; font-family: Theme.body; font-size: 13px; overflow: elide; }
+                    }
+                }
+
+                // Wi-Fi Channel & Signal Analyzer
+                GCard {
+                    height: 80px + GadgetsG.wifi-scan.length * 46px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        HorizontalLayout {
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: @tr("Wi-Fi Channel & Signal Analyzer"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                                if GadgetsG.wifi-summary != "": Text { text: GadgetsG.wifi-summary; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                            }
+                            PillButton { label: GadgetsG.wifi-scan-busy ? @tr("Scanning…") : @tr("Analyze"); icon: Icons.wifi-f; solid: true; clicked => { GadgetsG.run-wifi-analyze(); } }
+                        }
+                        for w in GadgetsG.wifi-scan: Rectangle {
+                            height: 38px; border-radius: 12px;
+                            background: w.active ? Theme.primary-container : Theme.container-lowest;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                Text { text: w.ssid; color: w.active ? Theme.on-primary-container : Theme.on-surface; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 2; overflow: elide; }
+                                Text { text: w.band + " Ch" + w.chan; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; vertical-alignment: center; }
+                                Text { text: w.dbm; color: Theme.primary; font-family: Theme.body; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                Text { text: w.crowded; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+
+                // Home LAN Device Scanner
+                GCard {
+                    height: 80px + GadgetsG.lan-hosts.length * 42px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        HorizontalLayout {
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text { text: @tr("Home LAN Device Scanner"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                                Text { text: @tr("Local IP: ") + (GadgetsG.tablet-ip != "" ? GadgetsG.tablet-ip : "--"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; }
+                            }
+                            PillButton { label: GadgetsG.lan-scan-busy ? @tr("Scanning…") : @tr("Scan LAN"); icon: Icons.refresh; active: true; clicked => { GadgetsG.run-lan-scan(); } }
+                        }
+                        for h in GadgetsG.lan-hosts: Rectangle {
+                            height: 34px; border-radius: 10px; background: Theme.container-lowest;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                Text { text: h.ip; color: Theme.on-surface; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: h.mac; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; vertical-alignment: center; }
+                                Text { text: h.state; color: Theme.primary; font-family: Theme.body; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================== TAB 3: DESK, READING & FLOATING TOOLS ====================
+            if GadgetsG.tab == 3: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 10px; height: 86px;
+                    MacroKey { label: @tr("StandBy Clock"); sub: @tr("Desk clock & media"); accent: true; tap => { Shell.standby-launch(false); } }
+                    MacroKey { label: @tr("Photo Frame"); sub: @tr("Cycle ~/Pictures"); accent: false; tap => { Shell.standby-launch(true); } }
+                }
+                HorizontalLayout {
+                    spacing: 10px; height: 86px;
+                    MacroKey {
+                        label: Sys.ereader-mode ? @tr("E-Reader: ON") : @tr("E-Reader Mode");
+                        sub: @tr("Mono + Caffeine + Vol scroll");
+                        accent: Sys.ereader-mode;
+                        tap => { GadgetsG.toggle-ereader(); }
+                    }
+                    MacroKey {
+                        label: @tr("Linux Terminal");
+                        sub: @tr("Open shell in Code");
+                        accent: false;
+                        tap => { GadgetsG.open-terminal(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px; height: 86px;
+                    MacroKey {
+                        label: Shell.mini-mode == 1 ? @tr("Close Mini Calc") : @tr("Floating Calculator");
+                        sub: @tr("Overlay over any app");
+                        accent: Shell.mini-mode == 1;
+                        tap => { Shell.mini-mode = Shell.mini-mode == 1 ? 0 : 1; }
+                    }
+                    MacroKey {
+                        label: Shell.mini-mode == 2 ? @tr("Close Mini Note") : @tr("Floating Quick Note");
+                        sub: @tr("Scratchpad overlay");
+                        accent: Shell.mini-mode == 2;
+                        tap => { Shell.mini-mode = Shell.mini-mode == 2 ? 0 : 2; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px; height: 86px;
+                    MacroKey {
+                        label: Sys.recording ? @tr("Stop Recording") : @tr("Screen Recorder");
+                        sub: Sys.recording ? Sys.rec-elapsed : @tr("Venus H.264 -> ~/Movies");
+                        accent: Sys.recording;
+                        tap => { Sys.toggle("rec"); }
+                    }
+                    MacroKey {
+                        label: @tr("Touch Lock");
+                        sub: @tr("Lock screen for videos");
+                        accent: false;
+                        tap => { Sys.toggle("tlock"); }
+                    }
+                }
+            }
+
+            // ==================== TAB 4: QUICK SYSTEM CONTROLS ====================
+            if GadgetsG.tab == 4: VerticalLayout {
+                spacing: 12px;
+                GCard {
+                    height: 88px;
+                    HorizontalLayout {
+                        padding: 16px; spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Text { text: @tr("Tablet Telemetry"); color: Theme.primary; font-family: Theme.body; font-size: 13px; font-weight: 700; }
+                            Text { text: @tr("RAM ") + Sys.mem-used + "/" + Sys.mem-total + " MB  ·  CPU " + GadgetsG.tablet-temp + "  ·  " + Sys.battery + "%"; color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; overflow: elide; }
+                        }
+                        PillButton { label: @tr("Clean RAM"); icon: Icons.leaf-f; solid: true; clicked => { Sys.clean-ram(); } }
+                    }
+                }
+
+                GCard {
+                    height: 108px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text { text: @tr("Performance Profile"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                        Segmented {
+                            items: [@tr("Cool"), @tr("Balanced"), @tr("60 FPS")];
+                            selected: Sys.perf-profile;
+                            height: 44px;
+                            picked(i) => { Sys.set-perf-profile(i); }
+                        }
+                    }
+                }
+
+                GCard {
+                    height: 108px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text { text: @tr("Battery Charge Limit Protection"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                        Segmented {
+                            items: [@tr("Off (100%)"), @tr("80%"), @tr("85%")];
+                            selected: Sys.charge-limit == 80 ? 1 : (Sys.charge-limit == 85 ? 2 : 0);
+                            height: 44px;
+                            picked(i) => { Sys.set-charge-limit(i == 1 ? 80 : (i == 2 ? 85 : 0)); }
+                        }
+                    }
+                }
+
+                GCard {
+                    height: 108px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text {
+                            text: Sys.sleep-timer-min > 0 ? @tr("Sleep Timer · ") + Sys.sleep-timer-min + @tr(" min left") : @tr("Sleep Timer (Auto Stop Audio & Sleep)");
+                            color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600;
+                        }
+                        Segmented {
+                            items: [@tr("Off"), "15m", "30m", "45m", "60m"];
+                            selected: Sys.sleep-timer-min == 0 ? 0 : (Sys.sleep-timer-min <= 15 ? 1 : (Sys.sleep-timer-min <= 30 ? 2 : (Sys.sleep-timer-min <= 45 ? 3 : 4)));
+                            height: 44px;
+                            picked(i) => { Sys.set-sleep-timer(i == 0 ? 0 : (i == 1 ? 15 : (i == 2 ? 30 : (i == 3 ? 45 : 60)))); }
+                        }
+                    }
+                }
+
+                GCard {
+                    height: 76px;
+                    VerticalLayout {
+                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 2px;
+                        Text { text: @tr("System-wide Ad Blocker"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+                        Text { text: @tr("Zero-RAM /etc/hosts ad & tracker blocking"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; }
+                    }
+                    Switch { x: parent.width - 68px; y: 22px; on: Sys.adblock-on; toggled(v) => { Sys.toggle("adblock"); } }
+                }
+            }
+        }
+    }
+
+    // Navigation rail (landscape) or bottom bar (portrait)
+    NavBar {
+        rail: root.land;
+        x: 0;
+        y: root.land ? 28px : root.height - root.bar-h;
+        width: root.land ? root.rail-w : root.width;
+        height: root.land ? root.height - 28px : root.bar-h;
+        selected <=> GadgetsG.tab;
+        items: [
+            { label: @tr("HID"), icon: Icons.keyboard, icon-f: Icons.keyboard-f },
+            { label: @tr("PC"), icon: Icons.devices, icon-f: Icons.devices-f },
+            { label: @tr("Net"), icon: Icons.wifi, icon-f: Icons.wifi-f },
+            { label: @tr("Desk"), icon: Icons.bedtime, icon-f: Icons.bedtime-f },
+            { label: @tr("Sys"), icon: Icons.tune, icon-f: Icons.tune-f },
+        ];
+    }
+}

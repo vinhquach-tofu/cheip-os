@@ -26,6 +26,9 @@ export global Kbd {
     in-out property <bool> clip-open: false;
     // a copied text tapped in the list: typed into the field
     callback paste-clip(string);
+    // Built-in Vietnamese Telex input mode
+    in-out property <bool> vi-mode: false;
+    callback toggle-vi();
 }
 
 // An action of the edit bar: an icon, only there when it can do something
@@ -216,6 +219,7 @@ export component Keyboard inherits Rectangle {
             if Kbd.selecting: EditKey { label: @tr("Cut"); tap => { Kbd.edit("x"); Kbd.selecting = false; } }
             if Kbd.clips.length > 0 && !Kbd.selecting: EditKey { icon: Icons.paste; label: @tr("Paste"); tap => { Kbd.paste-clip(Kbd.clips[0]); } }
             Rectangle { }
+            EditKey { label: Kbd.vi-mode ? "VI" : "EN"; on: Kbd.vi-mode; tap => { Kbd.toggle-vi(); } }
             if Kbd.clips.length > 0: EditKey { icon: Icons.history; label: Kbd.selecting ? "" : @tr("Clipboard"); on: Kbd.clip-open; tap => { Kbd.clip-open = !Kbd.clip-open; Kbd.selecting = false; } }
         }
 

@@ -831,11 +831,23 @@ fn android_sleep_empty() {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(180));
         if ANDROID_FROZEN.load(Ordering::Relaxed) && SLEEP_EPOCH.load(Ordering::Relaxed) == epoch {
+            // Auto-hibernate Waydroid (Settings > Android apps): fully stop idle container to reclaim ~180 MB RAM
+            if AUTO_HIBERNATE.load(Ordering::Relaxed) && !std::path::Path::new(ANDROID_WARM).exists() {
+                if !ANDROID_SHOWN.load(Ordering::Relaxed) && !android_pending() {
+                    eprintln!("android: auto-hibernating idle container after 3 minutes to reclaim RAM");
+                    crate::system::helper(&["android", "stop"]);
+                    ANDROID_FROZEN.store(false, Ordering::Relaxed);
+                    return;
+                }
+            }
             let mb = crate::system::page_out_android();
             eprintln!("android: asleep for 3 minutes, its memory ({mb} MB of mappings) sent to the compressed swap");
         }
     });
 }
+
+/// Auto-hibernate idle Waydroid container after 3 minutes (Settings > Android apps)
+pub static AUTO_HIBERNATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 static SLEEP_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -1876,13 +1888,31 @@ thread_local! {
     static OFFSET: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
     // fingers down on the app, one bit per slot
     static FINGERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static THREE_FINGER: std::cell::RefCell<crate::gestures::ThreeFingerSwipe> = const { std::cell::RefCell::new(crate::gestures::ThreeFingerSwipe::new()) };
 }
+
+/// Enabled by Settings > Gestures (default on)
+pub static THREE_FINGER_SHOT_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 #[cfg_attr(not(feature = "device"), allow(dead_code))]
 fn touch_hook(kind: i32, slot: i32, x: f32, y: f32) {
     HOOK_ALIVE.with(|h| h.set(true));
     if !(0..32).contains(&slot) {
         return;
+    }
+    // 3-finger swipe-down screenshot gesture (works over any app when unlocked & screen on)
+    if THREE_FINGER_SHOT_ON.load(Ordering::Relaxed)
+        && !crate::keys::SCREEN_IS_OFF.load(Ordering::Relaxed)
+        && !crate::keys::TOUCH_LOCKED.load(Ordering::Relaxed)
+    {
+        let fired = THREE_FINGER.with(|t| t.borrow_mut().on_touch(kind, slot, x, y, crate::keys::mono_ms()));
+        if fired {
+            let _ = slint::invoke_from_event_loop(|| {
+                if let Some(ui) = crate::controller::ui_handle() {
+                    crate::controller::take_screenshot(&ui);
+                }
+            });
+        }
     }
     let bit = 1u32 << slot;
     if kind == 0 && FINGERS.with(|f| f.get()) == 0 {

@@ -84,6 +84,15 @@ jobs:
           file ../cheip-shell-aarch64-skia
           ls -lh ../cheip-shell-aarch64-skia
           cd .. && sha256sum cheip-shell-aarch64-skia > cheip-shell-aarch64-skia.sha256
+          mkdir -p pkgscripts/usr/libexec/cheip pkgscripts/etc/init.d
+          install -m 755 system/cheip-helper pkgscripts/usr/libexec/cheip/cheip-helper
+          install -m 755 system/cheip-usb pkgscripts/usr/libexec/cheip/cheip-usb
+          install -m 755 system/cheip-webdrop pkgscripts/usr/libexec/cheip/cheip-webdrop
+          install -m 755 devices/samsung-gtolte/pkg/gtolte-firmware pkgscripts/usr/libexec/cheip/gtolte-firmware
+          install -m 755 devices/samsung-gtolte/pkg/cheip-sleep pkgscripts/usr/libexec/cheip/cheip-sleep
+          install -m 755 system/cheip-shell.initd pkgscripts/etc/init.d/cheip-shell
+          tar -czf gtolte-system-scripts.tar.gz -C pkgscripts .
+          sha256sum gtolte-system-scripts.tar.gz > gtolte-system-scripts.tar.gz.sha256
 
       - uses: actions/upload-artifact@v4
         with:
@@ -91,6 +100,8 @@ jobs:
           path: |
             cheip-shell-aarch64-skia
             cheip-shell-aarch64-skia.sha256
+            gtolte-system-scripts.tar.gz
+            gtolte-system-scripts.tar.gz.sha256
           retention-days: 14
 
       - name: Publish to GitHub Release (gtolte-dev)
@@ -98,4 +109,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view gtolte-dev >/dev/null 2>&1 || gh release create gtolte-dev --prerelease --title "Cheip OS for SM-T295 (samsung-gtolte)"
-          gh release upload gtolte-dev cheip-shell-aarch64-skia cheip-shell-aarch64-skia.sha256 --clobber
+          gh release upload gtolte-dev cheip-shell-aarch64-skia cheip-shell-aarch64-skia.sha256 gtolte-system-scripts.tar.gz gtolte-system-scripts.tar.gz.sha256 --clobber

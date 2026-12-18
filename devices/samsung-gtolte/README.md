@@ -1,30 +1,53 @@
 # Samsung Galaxy Tab A 8.0 (2019) LTE (`samsung-gtolte` / SM-T295)
 
-Experimental Cheip OS port for the Samsung Galaxy Tab A 8.0 (2019) LTE (`SM-T295`, Wingtech `P81081`, Qualcomm Snapdragon 429 / `SDM429`, Adreno 504, 2 GB RAM, 32 GB eMMC).
+Cheip OS port for the **Samsung Galaxy Tab A 8.0 (2019) LTE** (`SM-T295`, Wingtech `P81081`, Qualcomm Snapdragon 429 / `SDM429`, Adreno 504 GPU, 2 GB RAM, 32 GB eMMC).
+
+Downloads: **[`gtolte-dev` GitHub Release](https://github.com/vinhquach-tofu/cheip-os/releases/tag/gtolte-dev)**
 
 ## Credits & Upstream Base
 
-- Mainline kernel 7.2.8: `yarons/linux_msm89x7` (`gtowifi/android-7.2.8-r21`)
+- Upstream Cheip OS shell & postmarketOS integration: [`cheipstudio-cmyk/cheip-os`](https://github.com/cheipstudio-cmyk/cheip-os)
+- Mainline Linux 7.2.8 kernel: `yarons/linux_msm89x7` (`gtowifi/android-7.2.8-r21`)
 - Display panel (`jd9367_wxga_video_txd`), `ramoops`, `venus`, `s2idle` QoS, ALSA UCM2 & firstboot firmware extraction: adapted from `Kerem4838/debian-on-gtowifi`
-- Secondary bootloader: `msm8916-mainline/lk2nd` patched with `lk2nd,match-bootloader = "T295*"`
+- Secondary bootloader: `msm8916-mainline/lk2nd` patched for SM-T295 Binary 6 (`lk2nd,match-bootloader = "T295*"`)
 
-## Boot & Bring-up Flow
+## Kernel & Hardware Highlights
 
-1. Unlock bootloader in Samsung Download Mode (erases all data).
-2. Flash patched `lk2nd-gtolte-odin.tar` to `BOOT` via Odin3 (or `lk2nd-gtolte-vbmeta-odin.tar` if AVB requires disabled `vbmeta`).
-3. Enter `lk2nd` fastboot (**Power + Vol-**) and inspect the panel string:
+- Display panels: `sdm429-samsung-gtolte-ili9881c.dtb` (default) and `sdm429-samsung-gtolte-jd9367.dtb` (both included in `/boot/extlinux/extlinux.conf`).
+- Rear camera: SK Hynix `HI-846` + `DW9714` VCM autofocus (`sdm429-samsung-gtolte-ili9881c-gc8034.dtb` also built for `GC8034` units); Front camera: `GC2375H`.
+- Bluetooth (`BT_BREDR`, `RFCOMM`, `HIDP`), Qualcomm Venus H.264 (`/dev/video7`), `pmi632-charger` 80%/85% charge protection, `qcom-smgr-prox` proximity sensor.
+- USB ConfigFS gadgets: USB NCM SSH (`172.16.42.1`), single-drive MTP File Transfer, USB HID Keyboard/Mouse/Macro Deck (`CONFIG_USB_CONFIGFS_F_HID=y`), USB Wi-Fi Tethering, and `CONFIG_USB_CONFIGFS_F_UVC=m` ready.
+
+## Step-by-Step Installation
+
+> **Warning**: Unlocking the bootloader and flashing `cache` / `userdata` wipes all data. Back up `efs`, `modemst1`, and `modemst2` (IMEI/NV data) before starting.
+
+1. **Unlock Bootloader**: Enable **OEM Unlocking** in Android Developer Options, boot into Download Mode (**Vol+ + Vol−** while plugging USB), and long-press **Vol+** to unlock.
+2. **Flash `vbmeta` + Binary 6 Patched `lk2nd`**: In Download Mode, flash `lk2nd-gtolte-vbmeta-odin.tar` (or disabled `vbmeta` + `lk2nd-gtolte-odin.tar`) via Odin3.
+3. **Enter `lk2nd` Fastboot** (**Power + Vol−**) and check your panel variant:
    ```sh
    fastboot getvar lk2nd:panel
    ```
-4. **Temp boot over USB (in RAM):**
+   Look for `ili9881c-ld` or `jd9367-txd`.
+4. **(Optional) Temp Boot in RAM over USB** (non-destructive):
    ```sh
-   fastboot boot cheip-gtolte-temp-debug-<jd9367|ili9881c>.img
+   fastboot boot cheip-gtolte-temp-debug-<ili9881c|jd9367>.img
    ```
    Verify display, USB network (`172.16.42.1`), and `telnet 172.16.42.1`.
-5. **Permanent install to eMMC:**
+5. **Permanent Install to eMMC**:
    ```sh
    xz -dk cheip-gtolte-cache.simg.xz cheip-gtolte-userdata.simg.xz
    fastboot flash cache cheip-gtolte-cache.simg
    fastboot flash userdata cheip-gtolte-userdata.simg
    fastboot reboot
    ```
+6. **First Boot & SSH**:
+   - Default PIN & SSH password: **`147147`** (`ssh cheip@172.16.42.1`).
+   - **Windows USB NCM tip**: In Device Manager, assign **Microsoft -> UsbNcm Host Device** to the unknown USB Ethernet adapter.
+7. **Wi-Fi OTA Updates**:
+   - Open **Settings -> System -> Updates** to pull the latest 60 FPS Skia shell and system scripts straight from `gtolte-dev` with SHA-256 verification.
+   - To install an updated `gtolte-kernel-7.2.8.tar.gz` over SSH:
+     ```sh
+     scp gtolte-kernel-7.2.8.tar.gz cheip@172.16.42.1:/tmp/
+     ssh cheip@172.16.42.1 "doas tar -xzf /tmp/gtolte-kernel-7.2.8.tar.gz -C / && doas sync && doas reboot"
+     ```

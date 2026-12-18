@@ -134,7 +134,7 @@ pub fn when(ts: i64, now: NaiveDateTime) -> String {
 }
 
 /// App di sistema: (id, nome, nel dock)
-pub const SYSTEM_APPS: [(&str, &str, bool); 22] = [
+pub const SYSTEM_APPS: [(&str, &str, bool); 23] = [
     ("phone", "Phone", true),
     ("messages", "Messages", true),
     ("browser", "Browser", true),
@@ -157,6 +157,7 @@ pub const SYSTEM_APPS: [(&str, &str, bool); 22] = [
     ("maps", "Maps", false),
     ("code", "Code", false),
     ("remote", "Remote", false),
+    ("gadgets", "Gadgets", false),
 ];
 
 /// Apps for hardware not every device has: they exist only where the device
@@ -260,6 +261,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "novagram" => i.get_app_novagram(),
         "maps" => i.get_app_maps(),
         "code" => i.get_app_code(),
+        "gadgets" => i.get_dashboard_f(),
         "linux.amberol" => i.get_music_f(),
         "linux.foliate" => i.get_doc_f(),
         "linux.tuba" => i.get_message_f(),
@@ -290,6 +292,16 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "android" => i.get_android_f(),
         "alarm" => i.get_alarm_f(),
         "gps" => i.get_location_f(),
+        "shot" => i.get_camera_f(),
+        "rec" => i.get_video_f(),
+        "caffeine" => i.get_lightbulb(),
+        "gray" => i.get_contrast_f(),
+        "tlock" => i.get_lock_f(),
+        "perf" => i.get_dashboard_f(),
+        "sleeptimer" => i.get_hourglass_f(),
+        "clean" => i.get_leaf_f(),
+        "mini" => i.get_app_calculator(),
+        "adblock" => i.get_shield_f(),
         _ => i.get_android_f(),
     }
 }
@@ -321,6 +333,16 @@ impl State {
                 Toggle { id: "alarm", label: "Alarm", on: false },
                 Toggle { id: "android", label: "Android", on: false },
                 Toggle { id: "gps", label: "Location", on: false },
+                Toggle { id: "shot", label: "Screenshot", on: false },
+                Toggle { id: "rec", label: "Record", on: false },
+                Toggle { id: "caffeine", label: "Caffeine", on: false },
+                Toggle { id: "gray", label: "Reading", on: false },
+                Toggle { id: "tlock", label: "Touch lock", on: false },
+                Toggle { id: "perf", label: "Balanced", on: false },
+                Toggle { id: "sleeptimer", label: "Sleep timer", on: false },
+                Toggle { id: "clean", label: "Clean RAM", on: false },
+                Toggle { id: "mini", label: "Mini tools", on: false },
+                Toggle { id: "adblock", label: "Ad blocker", on: false },
             ],
             recents: Vec::new(),
             search: String::new(),
@@ -612,6 +634,33 @@ pub fn remember(k: &str, v: String) {
     });
 }
 
+/// Hardware backlight brightness set off the UI thread with latest-value coalescing
+/// (matching sys_set_volume) so dragging the brightness slider stays locked at 60 FPS.
+fn sys_set_brightness(v: f32) {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    static WANT: AtomicU32 = AtomicU32::new(0);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    WANT.store(v.to_bits(), Ordering::Relaxed);
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::bg(|| {
+        let mut done = u32::MAX;
+        loop {
+            let w = WANT.load(Ordering::Relaxed);
+            if w == done {
+                BUSY.store(false, Ordering::SeqCst);
+                if WANT.load(Ordering::Relaxed) != done && !BUSY.swap(true, Ordering::SeqCst) {
+                    continue;
+                }
+                return;
+            }
+            sys::set_brightness(f32::from_bits(w));
+            done = w;
+        }
+    });
+}
+
 /// The hardware level, set in the background: amixer is a program, and
 /// running it on every slider step made the slider lag. Only the latest
 /// value is written, by one worker at a time
@@ -760,8 +809,62 @@ pub fn on_key(k: crate::keys::Key) {
             drop(s);
             take_screenshot(&ui);
         }
-        crate::keys::Key::VolumeUp => volume_step(&ui, &mut s, 1),
-        crate::keys::Key::VolumeDown => volume_step(&ui, &mut s, -1),
+        crate::keys::Key::TouchUnlock => {
+            ui.global::<Shell>().set_touch_locked(false);
+            crate::keys::TOUCH_LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+            push_toggles(&ui, &s);
+            drop(s);
+            crate::feedback::vibrate(25);
+            toast(&ui, "Touch unlocked");
+        }
+        crate::keys::Key::MediaNext => {
+            drop(s);
+            if ui.global::<crate::Audio>().get_active() {
+                ui.global::<crate::Audio>().invoke_next();
+                crate::feedback::vibrate(20);
+            } else if ui.global::<Files>().get_audio_active() {
+                ui.global::<Files>().invoke_track_next();
+                crate::feedback::vibrate(20);
+            }
+        }
+        crate::keys::Key::MediaPrev => {
+            drop(s);
+            if ui.global::<crate::Audio>().get_active() {
+                ui.global::<crate::Audio>().invoke_prev();
+                crate::feedback::vibrate(20);
+            } else if ui.global::<Files>().get_audio_active() {
+                ui.global::<Files>().invoke_track_prev();
+                crate::feedback::vibrate(20);
+            }
+        }
+        crate::keys::Key::VolumeUp => {
+            if !s.screen_off && ui.global::<Sys>().get_ereader_mode() && !media_active(&ui) {
+                drop(s);
+                let k: SharedString = slint::platform::Key::PageUp.into();
+                #[cfg(feature = "native")]
+                if crate::ctl_wl::key(&ui, k.as_str()) {
+                    return;
+                }
+                ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+                ui.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+                return;
+            }
+            volume_step(&ui, &mut s, 1);
+        }
+        crate::keys::Key::VolumeDown => {
+            if !s.screen_off && ui.global::<Sys>().get_ereader_mode() && !media_active(&ui) {
+                drop(s);
+                let k: SharedString = slint::platform::Key::PageDown.into();
+                #[cfg(feature = "native")]
+                if crate::ctl_wl::key(&ui, k.as_str()) {
+                    return;
+                }
+                ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+                ui.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+                return;
+            }
+            volume_step(&ui, &mut s, -1);
+        }
         crate::keys::Key::Home => {
             // Screen off: wake it like a short press of power
             if s.screen_off {
@@ -856,7 +959,26 @@ pub fn on_key(k: crate::keys::Key) {
                 g.invoke_open_app(target.into(), w.width / 2.0 - 28.0, w.height / 2.0 - 28.0, 56.0);
                 return;
             }
+            // If Touch Lock is active, short Power press unlocks touch instead of turning off screen
+            if !s.screen_off && ui.global::<Shell>().get_touch_locked() {
+                drop(s);
+                ui.global::<Shell>().set_touch_locked(false);
+                crate::keys::TOUCH_LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+                crate::feedback::vibrate(25);
+                toast(&ui, "Touch unlocked");
+                return;
+            }
+            if !s.screen_off && ui.global::<Shell>().get_standby_active() {
+                drop(s);
+                exit_standby(&ui);
+                return;
+            }
             s.screen_off = !s.screen_off;
+            crate::keys::SCREEN_IS_OFF.store(s.screen_off, std::sync::atomic::Ordering::SeqCst);
+            if s.screen_off {
+                // Auto-clear Caffeine on manual sleep so battery never drains accidentally in bag
+                ui.global::<Sys>().set_caffeine(false);
+            }
             if !s.screen_off {
                 crate::keys::touch_activity();
             }
@@ -1804,8 +1926,28 @@ fn push_hw(ui: &AppWindow) {
         s.set_cell_bars(0);
         s.set_cell_tech("".into());
     }
-    s.set_wifi_connected(hw.has_wifi && hw.wifi_connected);
+    let was_wifi_conn = s.get_wifi_connected();
+    let now_wifi_conn = hw.has_wifi && hw.wifi_connected;
+    s.set_wifi_connected(now_wifi_conn);
     s.set_wifi_level(hw.wifi_level);
+    // Automatic NTP time sync immediately when Wi-Fi connects (fixes 1975 RTC reset on boot)
+    if now_wifi_conn && !was_wifi_conn {
+        let auto_time = shared()
+            .and_then(|st| st.try_borrow().ok().map(|s| s.live && s.store.data.prefs.get("autotime").map(|v| v != "0").unwrap_or(true)))
+            .unwrap_or(false);
+        if auto_time {
+            let w = ui.as_weak();
+            std::thread::spawn(move || {
+                if sys::helper(&["autotime", "sync"]) {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = w.upgrade() {
+                            push_clock_force(&ui);
+                        }
+                    });
+                }
+            });
+        }
+    }
     // wlan0 shows up after the shell starts (firmware loads late): the Wi-Fi
     // toggle was read as off at start and the status icon stayed hidden
     // even when connected. A connected radio is an enabled radio
@@ -1875,7 +2017,7 @@ fn push_hw(ui: &AppWindow) {
             eprintln!("renderer: back to the GPU while the screen is off");
             if let Some(st) = shared() {
                 if let Ok(st) = st.try_borrow() {
-                    st.store.save();
+                    st.store.save_sync();
                 }
             }
             planned_restart();
@@ -1940,6 +2082,8 @@ fn set_qs_order(st: &mut State, v: &[String]) {
 }
 
 pub fn push_toggles(ui: &AppWindow, st: &State) {
+    let sysg = ui.global::<Sys>();
+    let shg = ui.global::<Shell>();
     let item = |t: &Toggle| {
         // Night Light follows its Settings switch
         let pref = |k: &str| st.store.data.prefs.get(k).map(|v| v == "1").unwrap_or(false);
@@ -1948,9 +2092,29 @@ pub fn push_toggles(ui: &AppWindow, st: &State) {
             "rot" => pref("autorotate"),
             "abright" => pref("autobright"),
             "detox" => ui.global::<crate::DetoxG>().get_active(),
+            "rec" => crate::ctl_rec::is_recording(),
+            "caffeine" => sysg.get_caffeine(),
+            "gray" => sysg.get_reading_mode(),
+            "tlock" => shg.get_touch_locked(),
+            "perf" => sysg.get_perf_profile() != 1,
+            "sleeptimer" => sysg.get_sleep_timer_min() > 0,
+            "mini" => shg.get_mini_mode() > 0,
+            "adblock" => sysg.get_adblock_on(),
             _ => t.on,
         };
-        ToggleItem { id: t.id.into(), label: crate::i18n::tr(t.label).into(), glyph: glyph(ui, t.id), on }
+        let label: String = match t.id {
+            "perf" => match sysg.get_perf_profile() {
+                0 => crate::i18n::tr("Cool"),
+                2 => crate::i18n::tr("60 FPS"),
+                _ => crate::i18n::tr("Balanced"),
+            },
+            "sleeptimer" => {
+                let m = sysg.get_sleep_timer_min();
+                if m > 0 { format!("Sleep {m}m") } else { crate::i18n::tr("Sleep timer") }
+            }
+            _ => crate::i18n::tr(t.label),
+        };
+        ToggleItem { id: t.id.into(), label: label.into(), glyph: glyph(ui, t.id), on }
     };
     let order = qs_order(st);
     let v: Vec<ToggleItem> = order.iter().filter_map(|id| st.toggles.iter().find(|t| t.id == id)).map(item).collect();
@@ -2555,6 +2719,28 @@ fn check_update(ui: &AppWindow, live: bool) {
     }
     s.set_update_state("Checking…".into());
     let weak = ui.as_weak();
+    if update::is_gtolte_device() {
+        std::thread::spawn(move || {
+            let res = update::fetch_gtolte();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = weak.upgrade() else { return };
+                let s = ui.global::<Sys>();
+                match res {
+                    Ok(up) if up.available => {
+                        s.set_update_available(true);
+                        s.set_update_version(up.tag.into());
+                        s.set_update_state(up.notes.into());
+                    }
+                    Ok(up) => {
+                        s.set_update_available(false);
+                        s.set_update_state(format!("Up to date · {}", up.notes).into());
+                    }
+                    Err(_) => s.set_update_state("GitHub unreachable".into()),
+                }
+            });
+        });
+        return;
+    }
     std::thread::spawn(move || {
         let res = update::fetch(&update::manifest_url());
         let _ = slint::invoke_from_event_loop(move || {
@@ -2640,9 +2826,11 @@ fn install_update(ui: &AppWindow, live: bool) {
     s.set_update_state("Downloading…".into());
     s.set_update_progress(0.0);
     let weak = ui.as_weak();
+    let gtolte = update::is_gtolte_device();
     std::thread::spawn(move || {
         let _ = std::fs::remove_file("/run/cheip-update-progress");
-        let child = std::process::Command::new("doas").args(["/usr/libexec/cheip/cheip-helper", "update"]).spawn();
+        let cmd = if gtolte { "update-gtolte" } else { "update" };
+        let child = std::process::Command::new("doas").args(["/usr/libexec/cheip/cheip-helper", cmd]).spawn();
         let ok = match child {
             Ok(mut c) => loop {
                 // apk progress: the last "done/total" line
@@ -2692,7 +2880,7 @@ fn install_update(ui: &AppWindow, live: bool) {
                 slint::Timer::single_shot(std::time::Duration::from_millis(2200), || {
                     if let Some(st) = shared() {
                         if let Ok(st) = st.try_borrow() {
-                            st.store.save();
+                            st.store.save_sync();
                         }
                     }
                     planned_restart();
@@ -2821,7 +3009,7 @@ pub fn display_size_picked(ui: &AppWindow, i: i32) {
         slint::Timer::single_shot(std::time::Duration::from_millis(1800), || {
             if let Some(st) = shared() {
                 if let Ok(st) = st.try_borrow() {
-                    st.store.save();
+                    st.store.save_sync();
                 }
             }
             planned_restart();
@@ -2844,7 +3032,12 @@ const TIMEOUTS: [u64; 6] = [15, 30, 60, 120, 300, 0];
 /// Every second: turn the screen off after the chosen time without touches
 fn screen_timeout_tick(ui: &AppWindow) {
     let Some(st) = shared() else { return };
-    let idx = ui.global::<Sys>().get_screen_timeout().clamp(0, 5) as usize;
+    let sysg = ui.global::<Sys>();
+    // Caffeine or active Screen Recording or StandBy keeps screen awake
+    if sysg.get_caffeine() || sysg.get_recording() || ui.global::<Shell>().get_standby_active() {
+        return;
+    }
+    let idx = sysg.get_screen_timeout().clamp(0, 5) as usize;
     let limit = TIMEOUTS[idx];
     if limit == 0 {
         return;
@@ -2860,11 +3053,22 @@ fn screen_timeout_tick(ui: &AppWindow) {
     if !busy && crate::ctl_wl::android_pending() {
         return;
     }
+    let timed_out = !busy && last > 0 && now.saturating_sub(last) >= limit;
     // Detox night clock: the screen stays on, dim, with only the clock
-    if crate::ctl_detox::keep_awake(ui, !busy && last > 0 && now.saturating_sub(last) >= limit) {
+    if crate::ctl_detox::keep_awake(ui, timed_out) {
         return;
     }
-    if !busy && last > 0 && now.saturating_sub(last) >= limit {
+    // StandBy Desk Clock / Photo Frame: auto-launch when charging in landscape
+    if timed_out && sysg.get_standby_desk() {
+        let plugged = sysg.get_charging() || crate::system::charger_online().unwrap_or(false);
+        let sz = ui.window().size();
+        let land = ui.global::<Shell>().get_landscape() || sz.width > sz.height;
+        if plugged && land {
+            enter_standby(ui, sysg.get_standby_photos());
+            return;
+        }
+    }
+    if timed_out {
         on_key(crate::keys::Key::Power);
     }
 }
@@ -3094,18 +3298,55 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 ui.global::<Kbd>().invoke_key(t);
             }
         });
-        // On-screen keyboard: every key becomes a real key event for the focused field
+        // On-screen keyboard: every key becomes a real key event for the focused field,
+        // with optional built-in Vietnamese Telex engine when Kbd.vi-mode is enabled.
+        thread_local! {
+            static TELEX: std::cell::RefCell<crate::telex::TelexState> = std::cell::RefCell::new(crate::telex::TelexState::new());
+        }
+        let w = ui.as_weak();
+        ui.global::<Kbd>().on_toggle_vi(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let next = !ui.global::<Kbd>().get_vi_mode();
+            ui.global::<Kbd>().set_vi_mode(next);
+            TELEX.with(|t| t.borrow_mut().reset());
+            remember("kbd_vi", if next { "1" } else { "0" }.into());
+            toast(&ui, if next { "Vietnamese Telex ON" } else { "English keyboard" });
+        });
         let w = ui.as_weak();
         ui.global::<Kbd>().on_key(move |t| {
-            if let Some(ui) = w.upgrade() {
+            let Some(ui) = w.upgrade() else { return };
+            let dispatch_one = |s: SharedString| {
                 #[cfg(feature = "native")]
-                if crate::ctl_wl::key(&ui, t.as_str()) {
+                if crate::ctl_wl::key(&ui, s.as_str()) {
                     return;
                 }
                 use slint::platform::WindowEvent;
-                ui.window().dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
-                ui.window().dispatch_event(WindowEvent::KeyReleased { text: t });
+                ui.window().dispatch_event(WindowEvent::KeyPressed { text: s.clone() });
+                ui.window().dispatch_event(WindowEvent::KeyReleased { text: s });
+            };
+            if ui.global::<Kbd>().get_vi_mode() {
+                let bs_str: SharedString = slint::platform::Key::Backspace.into();
+                if t == bs_str {
+                    TELEX.with(|x| x.borrow_mut().backspace());
+                    dispatch_one(t);
+                    return;
+                }
+                let edit = TELEX.with(|x| x.borrow_mut().feed(t.as_str()));
+                if let Some(ed) = edit {
+                    for _ in 0..ed.backspaces {
+                        dispatch_one(bs_str.clone());
+                    }
+                    for ch in ed.insert.chars() {
+                        let mut buf = [0u8; 4];
+                        let s: SharedString = ch.encode_utf8(&mut buf).into();
+                        dispatch_one(s);
+                    }
+                    return;
+                }
+            } else {
+                TELEX.with(|x| x.borrow_mut().reset());
             }
+            dispatch_one(t);
         });
     }
     {
@@ -3216,6 +3457,102 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             set_saver(&ui, on);
             return;
         }
+        if id.as_str() == "shot" {
+            drop(s);
+            ui.global::<Shell>().set_controls_open(false);
+            let w = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(240), move || {
+                if let Some(ui) = w.upgrade() {
+                    take_screenshot(&ui);
+                }
+            });
+            return;
+        }
+        if id.as_str() == "rec" {
+            drop(s);
+            crate::ctl_rec::toggle(&ui);
+            return;
+        }
+        if id.as_str() == "caffeine" {
+            let on = !ui.global::<Sys>().get_caffeine();
+            ui.global::<Sys>().set_caffeine(on);
+            push_toggles(&ui, &s);
+            drop(s);
+            toast(&ui, if on { "Caffeine ON · Screen stays awake" } else { "Caffeine OFF" });
+            return;
+        }
+        if id.as_str() == "gray" {
+            drop(s);
+            toggle_reading_mode(&ui);
+            return;
+        }
+        if id.as_str() == "tlock" {
+            drop(s);
+            ui.global::<Shell>().set_controls_open(false);
+            ui.global::<Shell>().set_touch_locked(true);
+            crate::keys::TOUCH_LOCKED.store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(st) = shared() {
+                if let Ok(s) = st.try_borrow() {
+                    push_toggles(&ui, &s);
+                }
+            }
+            toast(&ui, "Touch locked · Press Vol+ & Vol− to unlock");
+            return;
+        }
+        if id.as_str() == "perf" {
+            let next = (ui.global::<Sys>().get_perf_profile() + 1) % 3;
+            drop(s);
+            set_perf_profile(&ui, next);
+            return;
+        }
+        if id.as_str() == "sleeptimer" {
+            let cur = ui.global::<Sys>().get_sleep_timer_min();
+            let next = match cur {
+                0 => 15,
+                1..=15 => 30,
+                16..=30 => 45,
+                31..=45 => 60,
+                _ => 0,
+            };
+            drop(s);
+            set_sleep_timer(&ui, next);
+            return;
+        }
+        if id.as_str() == "clean" {
+            drop(s);
+            clean_ram(&ui);
+            return;
+        }
+        if id.as_str() == "mini" {
+            let cur = ui.global::<Shell>().get_mini_mode();
+            ui.global::<Shell>().set_mini_mode(if cur > 0 { 0 } else { 1 });
+            ui.global::<Shell>().set_controls_open(false);
+            push_toggles(&ui, &s);
+            return;
+        }
+        if id.as_str() == "adblock" {
+            let on = !ui.global::<Sys>().get_adblock_on();
+            ui.global::<Sys>().set_adblock_on(on);
+            s.store.data.prefs.insert("adblock".into(), if on { "1" } else { "0" }.into());
+            s.store.save();
+            push_toggles(&ui, &s);
+            drop(s);
+            if live {
+                std::thread::spawn(move || {
+                    let ok = sys::helper(&["adblock", if on { "on" } else { "off" }]);
+                    toast_any(if !ok {
+                        "Ad blocker update failed"
+                    } else if on {
+                        "System ad blocker ON (0 MB RAM)"
+                    } else {
+                        "System ad blocker OFF"
+                    });
+                });
+            } else {
+                toast(&ui, if on { "System ad blocker ON" } else { "System ad blocker OFF" });
+            }
+            return;
+        }
         if let Some(t) = s.toggles.iter_mut().find(|t| t.id == id.as_str()) {
             t.on = !t.on;
             if live {
@@ -3266,11 +3603,27 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
     }));
     sysg.on_brightness_changed(with!(ui, st, |_ui, s, v| {
         if s.live {
-            sys::set_brightness(v);
+            sys_set_brightness(v);
         }
         drop(s);
         crate::ctl_bright::user_moved(v);
         remember("brightness", format!("{:.3}", v));
+    }));
+    sysg.on_set_charge_limit(with!(ui, st, |ui, _s, lim| {
+        drop(_s);
+        set_charge_limit(&ui, lim);
+    }));
+    sysg.on_set_perf_profile(with!(ui, st, |ui, _s, prof| {
+        drop(_s);
+        set_perf_profile(&ui, prof);
+    }));
+    sysg.on_set_sleep_timer(with!(ui, st, |ui, _s, mins| {
+        drop(_s);
+        set_sleep_timer(&ui, mins);
+    }));
+    sysg.on_clean_ram(with!(ui, st, |ui, _s| {
+        drop(_s);
+        clean_ram(&ui);
     }));
     sysg.on_volume_changed(with!(ui, st, |ui, s, v| {
         drop(s);
@@ -3899,6 +4252,11 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             if !sysg.get_double_tap_wake() {
                 return;
             }
+            // Smart Pocket Mode: one-shot proximity check blocks accidental wake when covered
+            let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+            if live && sysg.get_pocket_mode() && sys::proximity_near() {
+                return;
+            }
         } else if !sysg.get_double_tap_sleep() {
             return;
         }
@@ -3910,6 +4268,39 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             }
         }
     });
+    shell.on_unlock_touch(with!(ui, st, |ui, s| {
+        ui.global::<Shell>().set_touch_locked(false);
+        crate::keys::TOUCH_LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+        push_toggles(&ui, &s);
+        crate::feedback::vibrate(25);
+        toast(&ui, "Touch unlocked");
+    }));
+    shell.on_rot_hint_apply(with!(ui, st, |ui, _s| {
+        drop(_s);
+        crate::ctl_rotate::apply_hint(&ui);
+    }));
+    shell.on_standby_exit(with!(ui, st, |ui, _s| {
+        drop(_s);
+        exit_standby(&ui);
+    }));
+    shell.on_standby_launch(with!(ui, st, |ui, _s, photos| {
+        drop(_s);
+        enter_standby(&ui, photos);
+    }));
+    shell.on_mini_note_changed(|txt| {
+        remember("mini_note", txt.to_string());
+    });
+    shell.on_mini_note_save(with!(ui, st, |ui, s| {
+        let body = ui.global::<Shell>().get_mini_note().to_string();
+        if body.trim().is_empty() {
+            return;
+        }
+        let now_ts = chrono::Local::now().timestamp();
+        s.store.upsert_note(-1, "Quick note", &body, now_ts);
+        s.store.save();
+        push_notes(&ui, &s);
+        toast(&ui, "Saved to Notes");
+    }));
     shell.on_search(with!(ui, st, |ui, s, q| {
         s.search = q.to_string();
         push_apps(&ui, &s);
@@ -4236,6 +4627,20 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 s.store.data.prefs.insert("qs_612".into(), "1".into());
                 s.store.save();
             }
+            // SM-T295 super-tablet tiles migration: append new quick actions once
+            if !s.store.data.prefs.contains_key("qs_gtolte_v1") {
+                if let Some(v) = s.store.data.prefs.get("qs_tiles").cloned() {
+                    let mut v: Vec<String> = v.split(',').map(String::from).collect();
+                    for id in ["shot", "rec", "caffeine", "gray", "tlock", "perf", "sleeptimer", "clean", "mini", "adblock"] {
+                        if !v.iter().any(|x| x == id) {
+                            v.push(id.into());
+                        }
+                    }
+                    s.store.data.prefs.insert("qs_tiles".into(), v.join(","));
+                }
+                s.store.data.prefs.insert("qs_gtolte_v1".into(), "1".into());
+                s.store.save();
+            }
         }
         ui.global::<Sys>().set_eco_on(saver);
         let s = st.borrow();
@@ -4271,12 +4676,36 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             sysg.set_hero_items(model(v.split(',').filter(|x| !x.is_empty()).map(SharedString::from).collect()));
         }
         let rot = pf("autorotate").map(|v| v > 0.5).unwrap_or(false);
+        let smart_rot = pf("smart_rotate").map(|v| v > 0.5).unwrap_or(true);
         sysg.set_auto_rotate(rot);
+        sysg.set_smart_rotate(smart_rot);
         sysg.set_show_battery_pct(pf("bat_pct").map(|v| v > 0.5).unwrap_or(true));
         sysg.set_double_tap_sleep(pf("dt_sleep").map(|v| v > 0.5).unwrap_or(true));
         sysg.set_double_tap_wake(pf("dt_wake").map(|v| v > 0.5).unwrap_or(true));
-        if rot && s.live {
-            crate::ctl_rotate::apply(ui, true);
+        sysg.set_pocket_mode(pf("pocket_mode").map(|v| v > 0.5).unwrap_or(true));
+        let vol_skip = pf("vol_skip").map(|v| v > 0.5).unwrap_or(true);
+        sysg.set_vol_skip(vol_skip);
+        crate::keys::VOL_SKIP_ON.store(vol_skip, std::sync::atomic::Ordering::Relaxed);
+        let tf_shot = pf("three_finger_shot").map(|v| v > 0.5).unwrap_or(true);
+        sysg.set_three_finger_shot(tf_shot);
+        #[cfg(feature = "native")]
+        crate::ctl_wl::THREE_FINGER_SHOT_ON.store(tf_shot, std::sync::atomic::Ordering::Relaxed);
+        sysg.set_standby_desk(pf("standby_desk").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_standby_photos(pf("standby_photos").map(|v| v > 0.5).unwrap_or(false));
+        sysg.set_bedtime_on(pf("bedtime").map(|v| v > 0.5).unwrap_or(false));
+        let ah = pf("android_autohib").map(|v| v > 0.5).unwrap_or(true);
+        sysg.set_android_autohib(ah);
+        #[cfg(feature = "native")]
+        crate::ctl_wl::AUTO_HIBERNATE.store(ah, std::sync::atomic::Ordering::Relaxed);
+        sysg.set_adblock_on(pf("adblock").map(|v| v > 0.5).unwrap_or(false) || std::path::Path::new("/var/lib/cheip/adblock-on").exists());
+        sysg.set_charge_limit(pf("charge_limit").map(|v| v as i32).unwrap_or(0));
+        sysg.set_perf_profile(pf("perf_profile").map(|v| (v as i32).clamp(0, 2)).unwrap_or(1));
+        ui.global::<Kbd>().set_vi_mode(pf("kbd_vi").map(|v| v > 0.5).unwrap_or(false));
+        if let Some(mn) = s.store.data.prefs.get("mini_note") {
+            ui.global::<Shell>().set_mini_note(mn.clone().into());
+        }
+        if (rot || smart_rot) && s.live {
+            crate::ctl_rotate::apply(ui, rot);
         }
         let ab = pf("autobright").map(|v| v > 0.5).unwrap_or(false);
         sysg.set_auto_bright(ab);
@@ -4340,6 +4769,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         let _ = size; // display size option removed: the default scale stays
     }
+    crate::ctl_gadgets::wire(ui, &st);
     st
 }
 
@@ -4368,10 +4798,21 @@ pub fn start_timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
                 }
             }
             push_clock(&ui, Local::now().naive_local());
-            // Night Light on its schedule: checked every 30 s
+            // Sleep timer countdown (0 overhead when inactive)
+            sleep_timer_tick(&ui);
+            // StandBy Digital Photo Frame cycler (every 15s, ONLY while active in photo mode)
+            if ui.global::<Shell>().get_standby_active() && ui.global::<Shell>().get_standby_has_photo() {
+                thread_local! { static PHOTO_TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+                let pn = PHOTO_TICK.with(|t| { let n = t.get().wrapping_add(1); t.set(n); n });
+                if pn % 15 == 0 {
+                    standby_next_photo(&ui);
+                }
+            }
+            // Night Light & Bedtime routine on their schedules: checked every 30 s
             thread_local! { static NL: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
             if NL.with(|t| { let n = t.get().wrapping_add(1); t.set(n); n % 30 == 1 }) {
                 update_night(&ui);
+                update_bedtime(&ui);
             }
             // frame rate overlay: the renderer's own measure (every 120 frames)
             let on = shared().map(|st| st.borrow().store.data.prefs.get("fps").map(|v| v == "1").unwrap_or(false)).unwrap_or(false);
@@ -4482,6 +4923,414 @@ pub fn clip_copied(t: &str) {
     });
 }
 
+
+// ---------- SM-T295 super-tablet helpers (0 MB idle RAM) ----------
+
+pub fn set_charge_limit(ui: &AppWindow, lim: i32) {
+    let lim = match lim {
+        80 => 80,
+        85 => 85,
+        _ => 0,
+    };
+    ui.global::<Sys>().set_charge_limit(lim);
+    let mut live = false;
+    if let Some(st) = shared() {
+        if let Ok(mut s) = st.try_borrow_mut() {
+            live = s.live;
+            s.store.data.prefs.insert("charge_limit".into(), lim.to_string());
+            s.store.save();
+        }
+    }
+    if live {
+        crate::bg(move || {
+            let arg = match lim {
+                80 => "80",
+                85 => "85",
+                _ => "off",
+            };
+            let _ = sys::helper(&["charge-limit", arg]);
+        });
+    }
+    toast(
+        ui,
+        match lim {
+            80 => "Battery protect: 80% max",
+            85 => "Battery protect: 85% max",
+            _ => "Battery protect off (100%)",
+        },
+    );
+}
+
+pub fn set_perf_profile(ui: &AppWindow, prof: i32) {
+    let prof = prof.clamp(0, 2);
+    ui.global::<Sys>().set_perf_profile(prof);
+    let mut live = false;
+    if let Some(st) = shared() {
+        if let Ok(mut s) = st.try_borrow_mut() {
+            live = s.live;
+            s.store.data.prefs.insert("perf_profile".into(), prof.to_string());
+            s.store.save();
+            push_toggles(ui, &s);
+        }
+    }
+    if live {
+        crate::bg(move || {
+            let arg = match prof {
+                0 => "cool",
+                2 => "performance",
+                _ => "balanced",
+            };
+            let _ = sys::helper(&["profile", arg]);
+        });
+    }
+    toast(
+        ui,
+        match prof {
+            0 => "Profile: Cool (battery & low heat)",
+            2 => "Profile: 60 FPS Performance",
+            _ => "Profile: Balanced",
+        },
+    );
+}
+
+static SLEEP_TIMER_SECS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_sleep_timer(ui: &AppWindow, mins: i32) {
+    let mins = mins.max(0);
+    SLEEP_TIMER_SECS.store(mins as u64 * 60, std::sync::atomic::Ordering::Relaxed);
+    ui.global::<Sys>().set_sleep_timer_min(mins);
+    if let Some(st) = shared() {
+        if let Ok(s) = st.try_borrow() {
+            push_toggles(ui, &s);
+        }
+    }
+    if mins == 0 {
+        toast(ui, "Sleep timer off");
+    } else {
+        toast(ui, &format!("Sleep timer: {mins} min"));
+    }
+}
+
+fn sleep_timer_tick(ui: &AppWindow) {
+    let rem = SLEEP_TIMER_SECS.load(std::sync::atomic::Ordering::Relaxed);
+    if rem == 0 {
+        return;
+    }
+    let next = rem - 1;
+    SLEEP_TIMER_SECS.store(next, std::sync::atomic::Ordering::Relaxed);
+    let mins_left = ((next + 59) / 60) as i32;
+    let sysg = ui.global::<Sys>();
+    if sysg.get_sleep_timer_min() != mins_left {
+        sysg.set_sleep_timer_min(mins_left);
+        if let Some(st) = shared() {
+            if let Ok(s) = st.try_borrow() {
+                push_toggles(ui, &s);
+            }
+        }
+    }
+    if next == 0 {
+        ui.global::<crate::Audio>().invoke_stop();
+        ui.global::<Files>().invoke_stop_audio();
+        sysg.set_caffeine(false);
+        toast(ui, "Sleep timer finished");
+        if !ui.global::<Shell>().get_screen_off() {
+            on_key(crate::keys::Key::Power);
+        }
+    }
+}
+
+pub fn clean_ram(ui: &AppWindow) {
+    let (live, has_android_open) = shared()
+        .and_then(|st| st.try_borrow().ok().map(|s| (s.live, s.recents.iter().any(|r| r.android))))
+        .unwrap_or((false, false));
+    toast(ui, "Cleaning RAM & cooling down…");
+    if !live {
+        return;
+    }
+    crate::bg(move || {
+        let out = if has_android_open {
+            sys::helper_out(&["clean-ram"])
+        } else {
+            sys::helper_out(&["clean-ram", "stop-android"])
+        };
+        let (used, total) = sys::memory();
+        set_hw_mem(used, total);
+        let msg = if let Some(line) = out {
+            let mut freed = 0i32;
+            let mut avail = 0i32;
+            let mut temp = 0i32;
+            for tok in line.split_whitespace() {
+                if let Some(v) = tok.strip_prefix("freed=") {
+                    freed = v.parse().unwrap_or(0);
+                } else if let Some(v) = tok.strip_prefix("avail=") {
+                    avail = v.parse().unwrap_or(0);
+                } else if let Some(v) = tok.strip_prefix("temp=") {
+                    temp = v.parse().unwrap_or(0);
+                }
+            }
+            if temp > 0 {
+                format!("Cleaned +{freed} MB · {avail} MB free · {temp}°C")
+            } else {
+                format!("Cleaned +{freed} MB · {avail} MB free")
+            }
+        } else {
+            format!("RAM cleaned · {} MB used", used)
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui_handle() {
+                push_hw(&ui);
+                toast(&ui, &msg);
+            }
+        });
+    });
+}
+
+pub fn toggle_reading_mode(ui: &AppWindow) {
+    let on = !ui.global::<Sys>().get_reading_mode();
+    ui.global::<Sys>().set_reading_mode(on);
+    if let Some(st) = shared() {
+        if let Ok(mut s) = st.try_borrow_mut() {
+            if on {
+                if s.store.data.style.scheme != 4 {
+                    let prev = s.store.data.style.scheme.to_string();
+                    s.store.data.prefs.insert("prev_scheme".into(), prev);
+                }
+                s.store.data.style.scheme = 4;
+            } else {
+                let prev = s
+                    .store
+                    .data
+                    .prefs
+                    .get("prev_scheme")
+                    .and_then(|v| v.parse::<i32>().ok())
+                    .unwrap_or(0);
+                s.store.data.style.scheme = prev;
+            }
+            s.store.save();
+            crate::ctl_style::apply_from(ui, &s);
+            push_toggles(ui, &s);
+        }
+    }
+    toast(ui, if on { "Reading mode ON (Grayscale)" } else { "Reading mode OFF" });
+}
+
+thread_local! {
+    static EREADER_PREV: std::cell::Cell<(bool, bool, bool)> = const { std::cell::Cell::new((false, false, false)) };
+    static STANDBY_PREV_BRIGHT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    static STANDBY_PHOTOS: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
+    static STANDBY_IDX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static BEDTIME_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BEDTIME_PREV: std::cell::Cell<(f32, i32)> = const { std::cell::Cell::new((0.55, 1)) };
+}
+
+pub fn toggle_ereader(ui: &AppWindow) {
+    let sysg = ui.global::<Sys>();
+    let on = !sysg.get_ereader_mode();
+    sysg.set_ereader_mode(on);
+    if on {
+        let was_reading = sysg.get_reading_mode();
+        let was_caffeine = sysg.get_caffeine();
+        let was_rot = sysg.get_auto_rotate();
+        EREADER_PREV.with(|p| p.set((was_reading, was_caffeine, was_rot)));
+        if !was_reading {
+            toggle_reading_mode(ui);
+        }
+        sysg.set_caffeine(true);
+        sysg.set_auto_rotate(false);
+        crate::ctl_rotate::apply(ui, false);
+        toast(ui, "E-Reader ON · Grayscale + Caffeine + Vol keys scroll");
+    } else {
+        let (was_reading, was_caffeine, was_rot) = EREADER_PREV.with(|p| p.get());
+        if !was_reading && sysg.get_reading_mode() {
+            toggle_reading_mode(ui);
+        }
+        sysg.set_caffeine(was_caffeine);
+        sysg.set_auto_rotate(was_rot);
+        crate::ctl_rotate::apply(ui, was_rot);
+        toast(ui, "E-Reader mode OFF");
+    }
+    if let Some(st) = shared() {
+        if let Ok(s) = st.try_borrow() {
+            push_toggles(ui, &s);
+        }
+    }
+}
+
+fn scan_standby_photos() -> Vec<std::path::PathBuf> {
+    let home = crate::files::home();
+    let dirs = [home.join("Pictures"), home.join("DCIM"), home.join("Pictures/Screenshots")];
+    let mut out = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if !p.is_file() {
+                continue;
+            }
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
+                out.push(p);
+                if out.len() >= 64 {
+                    break;
+                }
+            }
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    out.sort();
+    out
+}
+
+pub fn enter_standby(ui: &AppWindow, photos: bool) {
+    let sh = ui.global::<Shell>();
+    sh.set_controls_open(false);
+    let already = sh.get_standby_active();
+    if !already {
+        let cur = ui.global::<Sys>().get_brightness();
+        STANDBY_PREV_BRIGHT.with(|b| b.set(Some(cur)));
+        let dim = cur.min(0.18).max(0.05);
+        ui.global::<Sys>().set_brightness(dim);
+        let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+        if live {
+            sys_set_brightness(dim);
+        }
+        sh.set_standby_active(true);
+    }
+    if photos {
+        let list = scan_standby_photos();
+        if list.is_empty() {
+            STANDBY_PHOTOS.with(|p| p.borrow_mut().clear());
+            sh.set_standby_has_photo(false);
+            sh.set_standby_photo(slint::Image::default());
+            toast(ui, "StandBy clock · Add photos to ~/Pictures for Photo Frame");
+        } else {
+            STANDBY_PHOTOS.with(|p| *p.borrow_mut() = list);
+            STANDBY_IDX.with(|i| i.set(0));
+            sh.set_standby_has_photo(true);
+            standby_next_photo(ui);
+        }
+    } else {
+        STANDBY_PHOTOS.with(|p| p.borrow_mut().clear());
+        sh.set_standby_has_photo(false);
+        sh.set_standby_photo(slint::Image::default());
+    }
+}
+
+pub fn exit_standby(ui: &AppWindow) {
+    let sh = ui.global::<Shell>();
+    if !sh.get_standby_active() {
+        return;
+    }
+    sh.set_standby_active(false);
+    sh.set_standby_has_photo(false);
+    sh.set_standby_photo(slint::Image::default());
+    STANDBY_PHOTOS.with(|p| p.borrow_mut().clear());
+    if let Some(prev) = STANDBY_PREV_BRIGHT.with(|b| b.take()) {
+        ui.global::<Sys>().set_brightness(prev);
+        let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+        if live {
+            sys_set_brightness(prev);
+        }
+    }
+    crate::keys::LAST_ACTIVITY.store(crate::keys::mono_secs(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn standby_next_photo(ui: &AppWindow) {
+    let path = STANDBY_PHOTOS.with(|list| {
+        let list = list.borrow();
+        if list.is_empty() {
+            return None;
+        }
+        let idx = STANDBY_IDX.with(|i| {
+            let cur = i.get() % list.len();
+            i.set((cur + 1) % list.len());
+            cur
+        });
+        list.get(idx).cloned()
+    });
+    let Some(path) = path else {
+        ui.global::<Shell>().set_standby_has_photo(false);
+        return;
+    };
+    let w = ui.as_weak();
+    crate::bg(move || {
+        let Ok(img) = image::open(&path) else { return };
+        let thumb = img.thumbnail(800, 500).to_rgba8();
+        let (pw, ph) = thumb.dimensions();
+        let raw = thumb.into_raw();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let sh = ui.global::<Shell>();
+            if !sh.get_standby_active() {
+                return;
+            }
+            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&raw, pw, ph);
+            sh.set_standby_photo(slint::Image::from_rgba8(buf));
+            sh.set_standby_has_photo(true);
+        });
+    });
+}
+
+pub fn update_bedtime(ui: &AppWindow) {
+    let sysg = ui.global::<Sys>();
+    let enabled = sysg.get_bedtime_on();
+    let now = Local::now();
+    let mins = now.hour() as i32 * 60 + now.minute() as i32;
+    let want = enabled && crate::night::inside(mins, 23 * 60, 7 * 60);
+    let was = BEDTIME_ACTIVE.with(|b| b.get());
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if want && !was {
+        BEDTIME_ACTIVE.with(|b| b.set(true));
+        let cur_b = sysg.get_brightness();
+        let cur_p = sysg.get_perf_profile();
+        BEDTIME_PREV.with(|p| p.set((cur_b, cur_p)));
+        let dim = cur_b.min(0.22).max(0.08);
+        sysg.set_brightness(dim);
+        if live {
+            sys_set_brightness(dim);
+        }
+        if cur_p != 0 {
+            sysg.set_perf_profile(0);
+            if live {
+                crate::bg(|| {
+                    let _ = sys::helper(&["profile", "cool"]);
+                });
+            }
+        }
+        if sysg.get_night_alpha() < 0.08 {
+            sysg.set_night_alpha(0.09);
+        }
+    } else if !want && was {
+        BEDTIME_ACTIVE.with(|b| b.set(false));
+        let (prev_b, prev_p) = BEDTIME_PREV.with(|p| p.get());
+        sysg.set_brightness(prev_b);
+        if live {
+            sys_set_brightness(prev_b);
+        }
+        if sysg.get_perf_profile() != prev_p {
+            sysg.set_perf_profile(prev_p);
+            if live {
+                let arg = match prev_p {
+                    0 => "cool",
+                    2 => "performance",
+                    _ => "balanced",
+                };
+                crate::bg(move || {
+                    let _ = sys::helper(&["profile", arg]);
+                });
+            }
+        }
+        update_night(ui);
+    } else if want && sysg.get_night_alpha() < 0.08 {
+        sysg.set_night_alpha(0.09);
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct DoubleTapState {

@@ -1,0 +1,658 @@
+//! Gadgets & PC Companion controller:
+//! - USB HID Macro Deck, Numpad & Touchpad (/dev/hidg0, /dev/hidg1)
+//! - Wi-Fi Web File Drop server toggle + USB Wi-Fi Tethering
+//! - Live PC Sensor Panel & Media Remote (/run/cheip-pc-stats.json, /run/cheip-pc-cmd.json)
+//! - Secondary Monitor fullscreen browser client launcher
+//! - Legitimate Home Network Diagnostics: Wi-Fi Channel/Signal Analyzer, LAN Scanner, Ping, Wake-on-LAN, Saved Wi-Fi Share
+//! - E-Reader mode preset & StandBy / Photo Frame helpers
+
+use crate::controller::{self, remember, shared, toast, toast_any, ui_handle, Shared};
+use crate::{AppWindow, GadgetsG, LanHostRow, Shell, Sys, WifiScanRow};
+use slint::{ComponentHandle, ModelRc, VecModel};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Map macro/numpad button id -> (USB HID modifier byte, HID keyboard usage code)
+pub fn hid_macro_code(id: &str) -> Option<(u8, u8)> {
+    const CTRL: u8 = 0x01;
+    const SHIFT: u8 = 0x02;
+    const ALT: u8 = 0x04;
+    const GUI: u8 = 0x08;
+    Some(match id {
+        "copy" => (CTRL, 0x06),
+        "paste" => (CTRL, 0x19),
+        "undo" => (CTRL, 0x1d),
+        "shot" => (GUI | SHIFT, 0x16),
+        "prev" => (CTRL, 0x50),
+        "play" => (0, 0x2c),
+        "next" => (CTRL, 0x4f),
+        "mute" => (CTRL | SHIFT, 0x10),
+        "alttab" => (ALT, 0x2b),
+        "taskmgr" => (CTRL | SHIFT, 0x29),
+        "term" => (GUI, 0x1b),
+        "lock" => (GUI, 0x0f),
+        "kp_0" => (0, 0x62),
+        "kp_1" => (0, 0x59),
+        "kp_2" => (0, 0x5a),
+        "kp_3" => (0, 0x5b),
+        "kp_4" => (0, 0x5c),
+        "kp_5" => (0, 0x5d),
+        "kp_6" => (0, 0x5e),
+        "kp_7" => (0, 0x5f),
+        "kp_8" => (0, 0x60),
+        "kp_9" => (0, 0x61),
+        "kp_dot" => (0, 0x63),
+        "kp_enter" => (0, 0x58),
+        "kp_bs" => (0, 0x2a),
+        "kp_div" => (0, 0x54),
+        "kp_mul" => (0, 0x55),
+        "kp_minus" => (0, 0x56),
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "native")]
+fn write_hid_kbd(modifier: u8, key: u8) -> bool {
+    use std::io::Write;
+    let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("/dev/hidg0") else {
+        return false;
+    };
+    let press = [modifier, 0, key, 0, 0, 0, 0, 0];
+    let release = [0u8; 8];
+    if f.write_all(&press).is_err() {
+        return false;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let _ = f.write_all(&release);
+    true
+}
+
+#[cfg(not(feature = "native"))]
+fn write_hid_kbd(_modifier: u8, _key: u8) -> bool {
+    false
+}
+
+#[cfg(feature = "native")]
+fn write_hid_mouse(buttons: u8, dx: i8, dy: i8, wheel: i8) -> bool {
+    use std::io::Write;
+    let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("/dev/hidg1") else {
+        return false;
+    };
+    let rep = [buttons, dx as u8, dy as u8, wheel as u8];
+    f.write_all(&rep).is_ok()
+}
+
+#[cfg(not(feature = "native"))]
+fn write_hid_mouse(_buttons: u8, _dx: i8, _dy: i8, _wheel: i8) -> bool {
+    false
+}
+
+/// Parse `nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list` output
+/// into structured rows with band (2.4 / 5 GHz), approx dBm, and channel congestion.
+pub fn parse_wifi_scan(raw: &str) -> (Vec<WifiScanRow>, String) {
+    let mut entries: Vec<(bool, String, String, String, i32, String)> = Vec::new();
+    let mut chan_counts: HashMap<String, usize> = HashMap::new();
+
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        // nmcli -t escapes literal ':' in SSID as '\:'; split unescaped ':'
+        let mut fields = Vec::new();
+        let mut cur = String::new();
+        let mut esc = false;
+        for ch in line.chars() {
+            if esc {
+                cur.push(ch);
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == ':' {
+                fields.push(std::mem::take(&mut cur));
+            } else {
+                cur.push(ch);
+            }
+        }
+        fields.push(cur);
+        if fields.len() < 5 {
+            continue;
+        }
+        let active = fields[0].trim() == "*";
+        let ssid = if fields[1].trim().is_empty() { "<Hidden>".to_string() } else { fields[1].trim().to_string() };
+        let chan = fields[2].trim().to_string();
+        let freq_mhz: i32 = fields[3].split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or(2412);
+        let band = if freq_mhz >= 4900 { "5G" } else { "2.4G" }.to_string();
+        let signal: i32 = fields[4].trim().parse().unwrap_or(0).clamp(0, 100);
+        let security = fields.get(5).map(|s| s.trim().to_string()).unwrap_or_default();
+        if !chan.is_empty() {
+            *chan_counts.entry(chan.clone()).or_insert(0) += 1;
+        }
+        entries.push((active, ssid, band, chan, signal, security));
+    }
+
+    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.4.cmp(&a.4)));
+    let total = entries.len();
+    let best_24 = ["1", "6", "11"]
+        .iter()
+        .min_by_key(|c| chan_counts.get(**c).copied().unwrap_or(0))
+        .copied()
+        .unwrap_or("1");
+    let rows: Vec<WifiScanRow> = entries
+        .into_iter()
+        .take(24)
+        .map(|(active, ssid, band, chan, signal, security)| {
+            let dbm = -100 + (signal / 2);
+            let cnt = chan_counts.get(&chan).copied().unwrap_or(1);
+            let crowded = if cnt >= 4 {
+                format!("{cnt} APs (busy)")
+            } else if cnt >= 2 {
+                format!("{cnt} APs")
+            } else {
+                "Clear".to_string()
+            };
+            WifiScanRow {
+                ssid: ssid.into(),
+                band: band.into(),
+                chan: chan.into(),
+                signal,
+                dbm: format!("{dbm} dBm").into(),
+                security: security.into(),
+                active,
+                crowded: crowded.into(),
+            }
+        })
+        .collect();
+    let summary = format!("{total} networks · cleanest 2.4 GHz: Ch {best_24}");
+    (rows, summary)
+}
+
+/// Parse `ip neigh` formatted output `IP|MAC|STATE`
+pub fn parse_lan_hosts(raw: &str) -> Vec<LanHostRow> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let parts: Vec<&str> = line.trim().split('|').collect();
+        if parts.len() >= 2 && !parts[0].is_empty() {
+            out.push(LanHostRow {
+                ip: parts[0].into(),
+                mac: parts[1].to_uppercase().into(),
+                state: parts.get(2).copied().unwrap_or("REACHABLE").into(),
+            });
+        }
+    }
+    out
+}
+
+fn local_wifi_ip() -> String {
+    #[cfg(feature = "native")]
+    {
+        if let Ok(out) = std::process::Command::new("ip").args(["-4", "-o", "addr", "show", "dev", "wlan0"]).output() {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            if let Some(ip) = txt.split_whitespace().nth(3).and_then(|c| c.split('/').next()) {
+                return ip.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+pub fn cpu_temp_c() -> Option<i32> {
+    let mut max_mc = 0i32;
+    let Ok(dir) = std::fs::read_dir("/sys/class/thermal") else { return None };
+    for e in dir.flatten() {
+        let p = e.path();
+        let ty = std::fs::read_to_string(p.join("type")).unwrap_or_default().to_lowercase();
+        if ty.contains("cpu") {
+            if let Ok(v) = std::fs::read_to_string(p.join("temp")).unwrap_or_default().trim().parse::<i32>() {
+                max_mc = max_mc.max(v);
+            }
+        }
+    }
+    (max_mc > 0).then(|| max_mc / 1000)
+}
+
+fn webdrop_url_from_ip(wip: &str) -> String {
+    if !wip.is_empty() {
+        format!("http://{wip}:8080  ·  USB: http://172.16.42.1:8080")
+    } else {
+        "USB: http://172.16.42.1:8080 (connect Wi-Fi for LAN)".into()
+    }
+}
+
+fn refresh_stats(ui: &AppWindow) {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let w = ui.as_weak();
+    let usb_hid = ui.global::<Sys>().get_usb_hid();
+    let webdrop_on = ui.global::<Sys>().get_webdrop_on();
+    crate::bg(move || {
+        let hid_ready = Path::new("/dev/hidg0").exists();
+        let temp = cpu_temp_c().map(|c| format!("{c}°C"));
+        let ip = local_wifi_ip();
+        let wurl = if webdrop_on { webdrop_url_from_ip(&ip) } else { String::new() };
+        let pc = std::fs::read_to_string("/run/cheip-pc-stats.json")
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .map(|v| {
+                let now = chrono::Utc::now().timestamp();
+                let ts = v["ts"].as_i64().unwrap_or(0);
+                let fresh = now.saturating_sub(ts) <= 15;
+                let cpu = v["cpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                let ct = v["cpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
+                let gpu = v["gpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                let gt = v["gpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
+                let ram = v["ram"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                let fps = v["fps"].as_i64().map(|n| format!("{n}")).unwrap_or_else(|| "--".into());
+                let track = v["track"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+                (fresh, format!("{cpu}{ct}"), format!("{gpu}{gt}"), ram, fps, track)
+            });
+        BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            let g = ui.global::<GadgetsG>();
+            g.set_hid_ready(hid_ready);
+            if hid_ready {
+                g.set_hid_status("Connected (/dev/hidg0 + /dev/hidg1 ready)".into());
+            } else if usb_hid {
+                g.set_hid_status("Enabled · waiting for USB host / kernel f_hid".into());
+            } else {
+                g.set_hid_status("Turn on USB HID to use tablet as PC Macro Deck or Touchpad".into());
+            }
+            if let Some(t) = temp {
+                g.set_tablet_temp(t.into());
+            }
+            g.set_tablet_ip(ip.into());
+            if ui.global::<Sys>().get_webdrop_on() {
+                ui.global::<Sys>().set_webdrop_url(wurl.into());
+            }
+            if let Some((fresh, cpu, gpu, ram, fps, track)) = pc {
+                g.set_pc_online(fresh);
+                g.set_pc_cpu(cpu.into());
+                g.set_pc_gpu(gpu.into());
+                g.set_pc_ram(ram.into());
+                g.set_pc_fps(fps.into());
+                if let Some(tr) = track {
+                    g.set_pc_track(tr.into());
+                }
+            }
+        });
+    });
+}
+
+pub fn wire(ui: &AppWindow, st: &Shared) {
+    let g = ui.global::<GadgetsG>();
+    {
+        let s = st.borrow();
+        if let Some(url) = s.store.data.prefs.get("monitor_url") {
+            g.set_monitor_url(url.clone().into());
+        }
+        if let Some(mac) = s.store.data.prefs.get("wol_mac") {
+            g.set_wol_mac(mac.clone().into());
+        }
+        let sysg = ui.global::<Sys>();
+        sysg.set_usb_hid(Path::new("/var/lib/cheip/usb-hid").exists());
+        sysg.set_usb_tether(Path::new("/var/lib/cheip/usb-tether").exists());
+    }
+
+    let w = ui.as_weak();
+    g.on_refresh_stats(move || {
+        if let Some(ui) = w.upgrade() {
+            refresh_stats(&ui);
+        }
+    });
+
+    // USB HID Gadget toggle
+    let w = ui.as_weak();
+    g.on_toggle_hid(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        ui.global::<Sys>().set_usb_hid(on);
+        remember("usb_hid", if on { "1" } else { "0" }.into());
+        if !live {
+            ui.global::<GadgetsG>().set_hid_status(if on { "USB HID active (demo)" } else { "USB HID off" }.into());
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["usb", "hid", if on { "on" } else { "off" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    if !ok && on {
+                        ui.global::<Sys>().set_usb_hid(false);
+                        toast(&ui, "USB HID needs kernel with CONFIG_USB_CONFIGFS_F_HID");
+                    } else {
+                        toast(&ui, if on { "USB HID PC mode enabled" } else { "USB HID PC mode off" });
+                    }
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    // Macro Deck & Numpad keypresses
+    g.on_hid_macro(|id| {
+        let Some((m, k)) = hid_macro_code(id.as_str()) else { return };
+        std::thread::spawn(move || {
+            if !write_hid_kbd(m, k) {
+                toast_any("Enable USB HID mode & connect USB cable to PC");
+            }
+        });
+    });
+
+    // USB Touchpad move / click / scroll
+    g.on_hid_mouse_move(|dx, dy| {
+        let x = dx.clamp(-120, 120) as i8;
+        let y = dy.clamp(-120, 120) as i8;
+        std::thread::spawn(move || {
+            let _ = write_hid_mouse(0, x, y, 0);
+        });
+    });
+    g.on_hid_mouse_click(|btn| {
+        let b = (btn as u8) & 0x07;
+        std::thread::spawn(move || {
+            if write_hid_mouse(b, 0, 0, 0) {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                let _ = write_hid_mouse(0, 0, 0, 0);
+            }
+        });
+    });
+    g.on_hid_mouse_scroll(|delta| {
+        let s = delta.clamp(-10, 10) as i8;
+        std::thread::spawn(move || {
+            let _ = write_hid_mouse(0, 0, 0, s);
+        });
+    });
+
+    // Wi-Fi AirDrop-style Web File Drop toggle
+    let w = ui.as_weak();
+    g.on_toggle_webdrop(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        ui.global::<Sys>().set_webdrop_on(on);
+        if on {
+            let cached_ip = ui.global::<GadgetsG>().get_tablet_ip().to_string();
+            ui.global::<Sys>().set_webdrop_url(webdrop_url_from_ip(&cached_ip).into());
+        } else {
+            ui.global::<Sys>().set_webdrop_url("".into());
+        }
+        if !live {
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["webdrop", if on { "start" } else { "stop" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    if !ok && on {
+                        ui.global::<Sys>().set_webdrop_on(false);
+                        toast(&ui, "Could not start Web File Drop server");
+                    } else {
+                        toast(&ui, if on { "Web File Drop running on port 8080" } else { "Web File Drop stopped (0 MB RAM)" });
+                    }
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    // USB Wi-Fi Tethering toggle
+    let w = ui.as_weak();
+    g.on_toggle_tether(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        ui.global::<Sys>().set_usb_tether(on);
+        if !live {
+            return;
+        }
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["usb", "tether", if on { "on" } else { "off" }]);
+            toast_any(if !ok {
+                "USB tethering failed"
+            } else if on {
+                "USB Wi-Fi tethering active"
+            } else {
+                "USB Wi-Fi tethering off"
+            });
+        });
+    });
+
+    // PC Media Remote: writes command for PC companion + sends HID key if active
+    g.on_pc_media(|cmd| {
+        let cmd_s = cmd.to_string();
+        std::thread::spawn(move || {
+            let payload = format!("{{\"cmd\":\"{cmd_s}\",\"ts\":{}}}", chrono::Utc::now().timestamp());
+            let _ = std::fs::write("/run/cheip-pc-cmd.json", payload);
+            if let Some((m, k)) = hid_macro_code(&cmd_s) {
+                let _ = write_hid_kbd(m, k);
+            }
+        });
+    });
+
+    // Secondary Monitor fullscreen client launcher (opens URL in Cheip Web)
+    let w = ui.as_weak();
+    g.on_open_monitor(move |url| {
+        let Some(ui) = w.upgrade() else { return };
+        let u = url.trim().to_string();
+        if u.is_empty() {
+            return;
+        }
+        remember("monitor_url", u.clone());
+        #[cfg(feature = "native")]
+        {
+            crate::ctl_wl::open_url(&ui, &u);
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            toast(&ui, &format!("Opening {u}"));
+        }
+    });
+
+    // Wi-Fi Channel & Signal Analyzer (legitimate home network diagnostics)
+    let w = ui.as_weak();
+    g.on_run_wifi_analyze(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        let g = ui.global::<GadgetsG>();
+        if !live {
+            let (rows, sum) = parse_wifi_scan("*:Home_5G:36:5180 MHz:88:WPA2\n :Home_24:6:2437 MHz:72:WPA2\n :Neighbor:11:2462 MHz:41:WPA2\n");
+            g.set_wifi_scan(ModelRc::new(VecModel::from(rows)));
+            g.set_wifi_summary(sum.into());
+            return;
+        }
+        g.set_wifi_scan_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let raw = std::process::Command::new("doas")
+                .args(["/usr/libexec/cheip/cheip-helper", "net", "wifi-analyze"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                .unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_wifi_scan_busy(false);
+                    let (rows, sum) = parse_wifi_scan(&raw);
+                    g.set_wifi_scan(ModelRc::new(VecModel::from(rows)));
+                    g.set_wifi_summary(sum.into());
+                }
+            });
+        });
+    });
+
+    // Home LAN Device Scanner
+    let w = ui.as_weak();
+    g.on_run_lan_scan(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        let g = ui.global::<GadgetsG>();
+        if !live {
+            let rows = parse_lan_hosts("192.168.1.1|aa:bb:cc:11:22:33|REACHABLE\n192.168.1.42|de:ad:be:ef:01:02|STALE\n");
+            g.set_lan_hosts(ModelRc::new(VecModel::from(rows)));
+            return;
+        }
+        g.set_lan_scan_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let raw = std::process::Command::new("doas")
+                .args(["/usr/libexec/cheip/cheip-helper", "net", "lan-scan"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                .unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_lan_scan_busy(false);
+                    let rows = parse_lan_hosts(&raw);
+                    g.set_lan_hosts(ModelRc::new(VecModel::from(rows)));
+                }
+            });
+        });
+    });
+
+    // Ping diagnostic
+    let w = ui.as_weak();
+    g.on_run_ping(move |host| {
+        let Some(ui) = w.upgrade() else { return };
+        let h = host.trim().to_string();
+        if h.is_empty() || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+            ui.global::<GadgetsG>().set_ping_result("Enter a valid hostname or IP address".into());
+            return;
+        }
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_ping_result(format!("3 packets transmitted, 3 received, avg 12.4 ms ({h})").into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_ping_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let res = std::process::Command::new("ping")
+                .args(["-c", "3", "-W", "2", &h])
+                .output()
+                .ok()
+                .map(|o| {
+                    let s = String::from_utf8_lossy(&o.stdout);
+                    let summary: Vec<&str> = s.lines().rev().take(2).collect();
+                    if summary.is_empty() {
+                        "Host unreachable".to_string()
+                    } else {
+                        summary.into_iter().rev().collect::<Vec<_>>().join(" · ")
+                    }
+                })
+                .unwrap_or_else(|| "Ping failed".into());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_ping_busy(false);
+                    g.set_ping_result(res.into());
+                }
+            });
+        });
+    });
+
+    // Wake-on-LAN 1-tap PC wake
+    let w = ui.as_weak();
+    g.on_send_wol(move |mac| {
+        let Some(ui) = w.upgrade() else { return };
+        let m = mac.trim().to_string();
+        remember("wol_mac", m.clone());
+        match crate::gestures::send_wol(&m) {
+            Ok(()) => {
+                ui.global::<GadgetsG>().set_wol_status(format!("Magic packet sent to {m}").into());
+                toast(&ui, "Wake-on-LAN packet sent!");
+            }
+            Err(e) => {
+                ui.global::<GadgetsG>().set_wol_status(e.into());
+            }
+        }
+    });
+
+    // Saved Wi-Fi password viewer (current connected Wi-Fi)
+    let w = ui.as_weak();
+    g.on_show_wifi_pass(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_wifi_pass_info("SSID: Home_5G · Pass: (demo-pass)".into());
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let raw = std::process::Command::new("doas")
+                .args(["/usr/libexec/cheip/cheip-helper", "net", "wifi-pass"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    if let Some((ssid, psk)) = raw.split_once('|') {
+                        let shown = if psk.is_empty() {
+                            format!("SSID: {ssid} · Open network")
+                        } else {
+                            controller::clip_copied(psk);
+                            format!("SSID: {ssid} · Password: {psk} (copied)")
+                        };
+                        ui.global::<GadgetsG>().set_wifi_pass_info(shown.into());
+                    } else {
+                        ui.global::<GadgetsG>().set_wifi_pass_info("Not connected to Wi-Fi".into());
+                    }
+                }
+            });
+        });
+    });
+
+    // Quick Linux Terminal launcher (opens Cheip Code directly on its terminal panel!)
+    let w = ui.as_weak();
+    g.on_open_terminal(move || {
+        let Some(ui) = w.upgrade() else { return };
+        #[cfg(feature = "native")]
+        {
+            ui.global::<crate::CodeG>().set_panel(2);
+        }
+        let sh = ui.global::<Shell>();
+        sh.invoke_open_app("code".into(), 180.0, 180.0, 56.0);
+    });
+
+    // E-Reader 1-tap preset (Grayscale + Caffeine + Rotate Lock + Vol-key scroll)
+    let w = ui.as_weak();
+    g.on_toggle_ereader(move || {
+        let Some(ui) = w.upgrade() else { return };
+        controller::toggle_ereader(&ui);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wifi_analyzer_parses_bands_and_congestion() {
+        let sample = "*:MyHome5G:36:5180 MHz:84:WPA2\n :My\\:Wifi:6:2437 MHz:70:WPA2\n :Other1:6:2437 MHz:50:WPA2\n";
+        let (rows, sum) = parse_wifi_scan(sample);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].active);
+        assert_eq!(rows[0].band.as_str(), "5G");
+        assert_eq!(rows[1].ssid.as_str(), "My:Wifi");
+        assert_eq!(rows[1].crowded.as_str(), "2 APs");
+        assert!(sum.contains("3 networks"));
+    }
+
+    #[test]
+    fn lan_host_parser_handles_ip_neigh() {
+        let rows = parse_lan_hosts("192.168.1.1|aa:bb:cc:dd:ee:ff|REACHABLE\n");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].mac.as_str(), "AA:BB:CC:DD:EE:FF");
+    }
+
+    #[test]
+    fn hid_macro_mappings_valid() {
+        assert_eq!(hid_macro_code("copy"), Some((0x01, 0x06)));
+        assert_eq!(hid_macro_code("lock"), Some((0x08, 0x0f)));
+        assert_eq!(hid_macro_code("unknown"), None);
+    }
+}

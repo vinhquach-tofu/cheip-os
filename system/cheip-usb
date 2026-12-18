@@ -92,6 +92,41 @@ mtp_stop() {
 	echo "Serial + network" > "$G/cheip/configs/c.1/strings/0x409/configuration" 2>/dev/null
 }
 
+# USB HID composite functions: Boot Keyboard (/dev/hidg0, 8-byte report) and
+# Relative Mouse + Scroll Wheel (/dev/hidg1, 4-byte report) for Macro Deck,
+# Numpad, and USB Touchpad with zero Windows/macOS/Linux drivers needed.
+hid_start() {
+	modprobe usb_f_hid 2>/dev/null || true
+	mkdir -p "$G/cheip/functions/hid.kbd" 2>/dev/null || { echo "hid: kernel lacks CONFIG_USB_CONFIGFS_F_HID"; return 1; }
+	echo 1 > "$G/cheip/functions/hid.kbd/protocol" 2>/dev/null || true
+	echo 1 > "$G/cheip/functions/hid.kbd/subclass" 2>/dev/null || true
+	echo 8 > "$G/cheip/functions/hid.kbd/report_length" 2>/dev/null || true
+	printf '\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300' \
+		> "$G/cheip/functions/hid.kbd/report_desc" 2>/dev/null || return 1
+	ln -sf "$G/cheip/functions/hid.kbd" "$G/cheip/configs/c.1/hid.kbd" 2>/dev/null || return 1
+
+	if mkdir -p "$G/cheip/functions/hid.mouse" 2>/dev/null; then
+		echo 2 > "$G/cheip/functions/hid.mouse/protocol" 2>/dev/null || true
+		echo 1 > "$G/cheip/functions/hid.mouse/subclass" 2>/dev/null || true
+		echo 4 > "$G/cheip/functions/hid.mouse/report_length" 2>/dev/null || true
+		printf '\005\001\011\002\241\001\011\001\241\000\005\011\031\001\051\003\025\000\045\001\225\003\165\001\201\002\225\001\165\005\201\001\005\001\011\060\011\061\011\070\025\201\045\177\165\010\225\003\201\006\300\300' \
+			> "$G/cheip/functions/hid.mouse/report_desc" 2>/dev/null && \
+		ln -sf "$G/cheip/functions/hid.mouse" "$G/cheip/configs/c.1/hid.mouse" 2>/dev/null || true
+	fi
+	echo "hid: enabled (kbd + mouse)"
+	return 0
+}
+
+hid_stop() {
+	rm -f "$G/cheip/configs/c.1/hid.kbd" "$G/cheip/configs/c.1/hid.mouse" 2>/dev/null || true
+}
+
+hid_chmod() {
+	for d in /dev/hidg0 /dev/hidg1; do
+		[ -e "$d" ] && chmod 666 "$d" 2>/dev/null || true
+	done
+}
+
 # Free the UDC from any initramfs gadget (e.g. postmarketOS g1) and release
 # its stale usb0 address/DHCP server so ncm.cheip cleanly owns 172.16.42.1.
 cleanup_other_gadgets() {
@@ -158,37 +193,39 @@ CONF
 	pgrep -f cheip-udhcpd.conf >/dev/null || udhcpd -f /run/cheip-udhcpd.conf >/dev/null 2>&1 &
 }
 
-# "cheip-usb files": File transfer switched in Settings. The gadget is
-# unbound, MTP added or taken away, and bound again (the PC sees the phone
-# leave and come back); the serial port and the network stay
-if [ "${1:-}" = files ]; then
-	# its own log: the boot log is rewritten at every start
+# "cheip-usb files" or "cheip-usb hid": dynamic composite gadget reconfiguration.
+# The gadget is unbound, MTP/HID added or removed, and bound again; serial + network stay.
+if [ "${1:-}" = files ] || [ "${1:-}" = hid ]; then
 	exec >>/var/log/cheip-usb-files.txt 2>&1
-	echo "== $(date) files $( [ -e /var/lib/cheip/mtp ] && echo on || echo off )"
+	echo "== $(date) $1 mtp=$( [ -e /var/lib/cheip/mtp ] && echo on || echo off ) hid=$( [ -e /var/lib/cheip/usb-hid ] && echo on || echo off )"
 	modprobe libcomposite 2>/dev/null || true
 	modprobe usb_f_acm 2>/dev/null || true
 	modprobe usb_f_ncm 2>/dev/null || true
 	modprobe usb_f_fs 2>/dev/null || true
+	modprobe usb_f_hid 2>/dev/null || true
 	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
 	G=/sys/kernel/config/usb_gadget
 	if [ ! -d "$G/cheip" ]; then
 		cleanup_other_gadgets
-		create_gadget || { echo "files: failed to create gadget"; exit 1; }
+		create_gadget || { echo "$1: failed to create gadget"; exit 1; }
 	fi
 	UDC=$(cat "$G/cheip/UDC" 2>/dev/null); [ -n "$UDC" ] || UDC=$(ls /sys/class/udc | head -n 1)
-	[ -n "$UDC" ] || { echo "files: no UDC"; exit 1; }
+	[ -n "$UDC" ] || { echo "$1: no UDC"; exit 1; }
 	echo "" > "$G/cheip/UDC" 2>/dev/null
 	mtp_stop
+	hid_stop
 	[ -e /var/lib/cheip/mtp ] && mtp_start
-	echo "$UDC" > "$G/cheip/UDC" || { echo "files: bind failed with MTP, without it"; mtp_stop; echo "$UDC" > "$G/cheip/UDC"; exit 1; }
-	echo "files: $( [ -e "$G/cheip/configs/c.1/ffs.mtp" ] && echo on || echo off )"
-	# the rebind takes the network card down: its address back on, so the
-	# PC keeps reaching the phone over the cable (SSH, logs) with files on
+	[ -e /var/lib/cheip/usb-hid ] && hid_start
+	echo "$UDC" > "$G/cheip/UDC" || { echo "$1: bind failed, falling back to serial+net"; mtp_stop; hid_stop; echo "$UDC" > "$G/cheip/UDC"; exit 1; }
+	sleep 0.3
+	hid_chmod
 	bring_up_net
-	# asked for file transfer but MTP did not come up: say so (the switch
-	# in Settings goes back off instead of lying)
-	if [ -e /var/lib/cheip/mtp ] && [ ! -e "$G/cheip/configs/c.1/ffs.mtp" ]; then
+	if [ "$1" = files ] && [ -e /var/lib/cheip/mtp ] && [ ! -e "$G/cheip/configs/c.1/ffs.mtp" ]; then
 		rm -f /var/lib/cheip/mtp
+		exit 1
+	fi
+	if [ "$1" = hid ] && [ -e /var/lib/cheip/usb-hid ] && [ ! -e "$G/cheip/configs/c.1/hid.kbd" ]; then
+		rm -f /var/lib/cheip/usb-hid
 		exit 1
 	fi
 	exit 0
@@ -211,12 +248,15 @@ echo "udc: ${UDC:-none} after ${i}s"
 cleanup_other_gadgets
 create_gadget || exit 1
 [ -e /var/lib/cheip/mtp ] && mtp_start
+[ -e /var/lib/cheip/usb-hid ] && hid_start
 echo "$UDC" > "$G/cheip/UDC" || {
-	# never lose the serial port and the network because of MTP
-	echo "bind failed with MTP: without it"
-	rm -f "$G/cheip/configs/c.1/ffs.mtp"; pkill -x umtprd 2>/dev/null
+	# never lose the serial port and the network because of MTP/HID
+	echo "bind failed with MTP/HID: without them"
+	rm -f "$G/cheip/configs/c.1/ffs.mtp" "$G/cheip/configs/c.1/hid.kbd" "$G/cheip/configs/c.1/hid.mouse"; pkill -x umtprd 2>/dev/null
 	echo "$UDC" > "$G/cheip/UDC"
 }
+sleep 0.3
+hid_chmod
 st() { cat "/sys/class/udc/$UDC/state" 2>/dev/null; }
 echo "state after bind: $(st)"
 

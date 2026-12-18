@@ -266,26 +266,65 @@ impl Store {
         st
     }
 
-    pub fn save(&self) {
+    /// Flush data.json atomically right away (used before planned restart & in tests)
+    pub fn save_sync(&self) {
         let Some(path) = &self.path else { return };
+        if let Ok(s) = serde_json::to_string_pretty(&self.data) {
+            Self::write_atomic(path, &s);
+        }
+    }
+
+    fn write_atomic(path: &std::path::Path, s: &str) {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        // Scrittura atomica: un crash a metà non corrompe le note
         let tmp = path.with_extension("json.tmp");
-        // and on the card for real before the rename (sync): settings survive
-        // a power off or a crash right after a change
-        if let Ok(s) = serde_json::to_string_pretty(&self.data) {
-            let ok = fs::File::create(&tmp).and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(s.as_bytes())?;
-                f.sync_all()
-            });
-            if ok.is_ok() && fs::rename(&tmp, path).is_ok() {
-                if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
-                    let _ = dir.sync_all();
-                }
+        let ok = fs::File::create(&tmp).and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(s.as_bytes())?;
+            f.sync_all()
+        });
+        if ok.is_ok() && fs::rename(&tmp, path).is_ok() {
+            if let Some(dir) = path.parent().and_then(|d| fs::File::open(d).ok()) {
+                let _ = dir.sync_all();
             }
+        }
+    }
+
+    /// Atomic crash-safe save: offloads eMMC fsync to a single serialized background
+    /// writer so toggles, sliders, and animations never drop frames on the UI thread.
+    pub fn save(&self) {
+        let Some(path) = &self.path else { return };
+        let Ok(s) = serde_json::to_string_pretty(&self.data) else { return };
+        #[cfg(any(test, target_arch = "wasm32"))]
+        {
+            Self::write_atomic(path, &s);
+        }
+        #[cfg(all(not(test), not(target_arch = "wasm32")))]
+        {
+            use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
+            static PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+            static RUNNING: AtomicBool = AtomicBool::new(false);
+            if let Ok(mut g) = PENDING.lock() {
+                *g = Some((path.clone(), s));
+            }
+            if RUNNING.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            std::thread::spawn(|| loop {
+                let next = PENDING.lock().ok().and_then(|mut g| g.take());
+                match next {
+                    Some((p, data)) => Self::write_atomic(&p, &data),
+                    None => {
+                        RUNNING.store(false, Ordering::SeqCst);
+                        let more = PENDING.lock().ok().map(|g| g.is_some()).unwrap_or(false);
+                        if more && !RUNNING.swap(true, Ordering::SeqCst) {
+                            continue;
+                        }
+                        return;
+                    }
+                }
+            });
         }
     }
 

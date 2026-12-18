@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
+import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG, GadgetsG, WifiScanRow, LanHostRow } from "data.slint";
+import { GadgetsApp } from "gadgets.slint";
 import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
 import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
 import { PhoneApp, CallOverlay } from "phone.slint";
@@ -32,7 +33,7 @@ import { PickSheet } from "picker.slint";
 import { ShareSheet } from "share.slint";
 import { SimPinScreen } from "sim.slint";
 
-export { ShareG, SimG, Pick, PickEntry, StoreG, StoreItem, WlLayer, DetoxG, DetoxItem, WebG, WebTab, Games, TileCell, TowerBlock, Weather, WxHour, WxDay, WxPlace, Audio, Music, Radio, MediaRow, AppOpts, OptRow, MailG, MailRow, MailBox, MailAtt } from "data.slint";
+export { ShareG, SimG, Pick, PickEntry, StoreG, StoreItem, WlLayer, DetoxG, DetoxItem, WebG, WebTab, Games, TileCell, TowerBlock, Weather, WxHour, WxDay, WxPlace, Audio, Music, Radio, MediaRow, AppOpts, OptRow, MailG, MailRow, MailBox, MailAtt, GadgetsG, WifiScanRow, LanHostRow } from "data.slint";
 export { Setup, Calc, Kbd, Theme, Icons, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, ThreadRow, Bubble, WebBlock, TabRow, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch }
 
 // System log: what the phone is doing (cores, clock, charger, USB, network, input)
@@ -132,7 +133,7 @@ export component AppWindow inherits Window {
     // clock and battery updates cost almost nothing (0.6.0 kept redrawing
     // the whole interface behind it: battery drain while locked)
     property <bool> awake: !Shell.screen-off;
-    property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote";
+    property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote" || Shell.app-id == "gadgets";
 
     // Avanzamento del gesto di chiusura (0 = app intera, 1 = scheda piccola)
     property <float> drag-p: min(1, max(0, Shell.close-drag / 420px));
@@ -342,6 +343,7 @@ export component AppWindow inherits Window {
             if Shell.app-id == "weather": WeatherApp { }
             if Shell.app-id == "mail": MailApp { }
             if Shell.app-id == "remote": RemoteApp { }
+            if Shell.app-id == "gadgets": GadgetsApp { }
             // Novagram (apps/novagram): its own colours, the system's bar on top
             if Shell.app-id == "novagram": Rectangle {
                 NovaApp { }
@@ -391,30 +393,65 @@ export component AppWindow inherits Window {
         animate fg { duration: 220ms; easing: Theme.ease; }
     }
 
-    // Bordo alto: i Controlli scendono seguendo il dito
-    // (no pull-down in Detox: notifications and tiles wait until it ends)
-    if root.unlocked && !Shell.controls-open && !DetoxG.active: TouchArea {
+    // Top edge: pull down for Quick Settings, swipe horizontally to adjust brightness,
+    // or double-tap to turn off the screen.
+    if root.unlocked && !Shell.controls-open && !DetoxG.active && !Shell.touch-locked: TouchArea {
         y: 0; height: 36px;
+        property <int> mode: 0; // 0 undecided, 1 vertical shade, 2 horizontal brightness
+        property <float> start-b: 0.55;
         moved => {
-            // Lite: no finger-following (each frame is a full redraw on one core), open at once
-            if (Theme.lite) {
-                if (self.mouse-y - self.pressed-y > 50px) { Shell.controls-open = true; }
-            } else {
-                Shell.controls-drag = max(0px, self.mouse-y - self.pressed-y);
+            let dx = self.mouse-x - self.pressed-x;
+            let dy = self.mouse-y - self.pressed-y;
+            if (self.mode == 0) {
+                if (abs(dx) > 18px && abs(dx) > abs(dy) * 1.3) {
+                    self.mode = 2;
+                    self.start-b = Sys.brightness;
+                    Shell.bright-pill = true;
+                } else if (dy > 14px) {
+                    self.mode = 1;
+                }
+            }
+            if (self.mode == 2) {
+                let nb = clamp(self.start-b + (dx / max(120px, root.width * 0.78)), 0.04, 1.0);
+                Sys.brightness = nb;
+                Sys.brightness-changed(nb);
+            } else if (self.mode == 1) {
+                if (Theme.lite) {
+                    if (dy > 50px) { Shell.controls-open = true; }
+                } else {
+                    Shell.controls-drag = max(0px, dy);
+                }
             }
         }
         pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                self.mode = 0;
+                self.start-b = Sys.brightness;
+            }
             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                if (Shell.controls-drag > 110px) {
+                if (self.mode == 2) {
+                    Shell.bright-pill = false;
+                } else if (Shell.controls-drag > 110px) {
                     Shell.controls-open = true;
                 } else if (ev.kind == PointerEventKind.up
                            && abs(self.mouse-y - self.pressed-y) < 16px
                            && abs(self.mouse-x - self.pressed-x) < 20px) {
                     Shell.screen-tap(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                 }
+                self.mode = 0;
                 Shell.controls-drag = 0px;
             }
         }
+    }
+    if Shell.bright-pill: Rectangle {
+        x: (root.width - 180px) / 2; y: 38px; width: 180px; height: 34px; border-radius: 17px;
+        background: #14181ce8; border-width: 1px; border-color: #ffffff22;
+        Icon { x: 12px; y: 8px; d: Icons.brightness; size: 18px; tint: #ffffff; }
+        Rectangle {
+            x: 38px; y: 13px; width: 92px; height: 8px; border-radius: 4px; background: #ffffff30; clip: true;
+            Rectangle { x: 0; width: parent.width * Sys.brightness; height: parent.height; border-radius: 4px; background: Theme.primary; }
+        }
+        Text { x: 136px; width: 38px; height: parent.height; vertical-alignment: center; horizontal-alignment: center; text: round(Sys.brightness * 100) + "%"; color: #ffffff; font-family: Theme.body; font-size: 12px; font-weight: 600; }
     }
 
     // The open app shrinks into the first switcher card (the most recent app)
@@ -1041,6 +1078,199 @@ export component AppWindow inherits Window {
         TouchArea { }
     }
 
+    // Smart floating rotation suggestion button (appears 3.5s when auto-rotate is off)
+    if Shell.rot-hint-shown && root.awake && !Shell.controls-open && !Shell.touch-locked && !Shell.standby-active: Rectangle {
+        x: root.width - root.side-w - 64px;
+        y: root.height - root.bottom-h - 72px;
+        width: 48px; height: 48px; border-radius: 24px;
+        background: rht.pressed ? Theme.primary : #1a1f24e6;
+        border-width: 1px; border-color: #ffffff30;
+        Icon { d: Icons.rotate-f; size: 24px; tint: rht.pressed ? Theme.on-primary : #ffffff; }
+        rht := TouchArea {
+            pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { Shell.haptic(); } }
+            clicked => { Shell.rot-hint-apply(); }
+        }
+    }
+
+    // Floating mini Calculator (1) / Quick Note (2) overlay (great on 8" landscape tablet)
+    if Shell.mini-mode > 0 && root.awake && !Shell.screen-off && !Shell.standby-active: minip := Rectangle {
+        property <length> ox: max(12px, root.width - self.width - 16px);
+        property <length> oy: 48px;
+        x: clamp(self.ox, 8px, max(8px, root.width - self.width - 8px));
+        y: clamp(self.oy, 32px, max(32px, root.height - self.height - root.bottom-h - 8px));
+        width: min(296px, root.width - 24px);
+        height: Shell.mini-mode == 1 ? 332px : 264px;
+        border-radius: 24px;
+        background: Theme.container-high;
+        border-width: 1px; border-color: Theme.outline-variant;
+        TouchArea { }
+        // Draggable title bar + Calc/Note switcher + Close
+        mhdr := Rectangle {
+            x: 0; y: 0; width: parent.width; height: 42px;
+            property <length> px0: 0px;
+            property <length> py0: 0px;
+            TouchArea {
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        mhdr.px0 = minip.ox; mhdr.py0 = minip.oy;
+                    }
+                }
+                moved => {
+                    minip.ox = mhdr.px0 + (self.mouse-x - self.pressed-x);
+                    minip.oy = mhdr.py0 + (self.mouse-y - self.pressed-y);
+                }
+            }
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 8px; padding-top: 6px; spacing: 6px; height: 36px;
+                Rectangle {
+                    width: 68px; height: 30px; border-radius: 15px;
+                    background: Shell.mini-mode == 1 ? Theme.primary : Theme.container;
+                    Text { text: @tr("Calc"); color: Shell.mini-mode == 1 ? Theme.on-primary : Theme.on-surface; font-family: Theme.body; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { Shell.mini-mode = 1; } }
+                }
+                Rectangle {
+                    width: 68px; height: 30px; border-radius: 15px;
+                    background: Shell.mini-mode == 2 ? Theme.primary : Theme.container;
+                    Text { text: @tr("Note"); color: Shell.mini-mode == 2 ? Theme.on-primary : Theme.on-surface; font-family: Theme.body; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { Shell.mini-mode = 2; } }
+                }
+                Rectangle { }
+                Rectangle {
+                    width: 30px; height: 30px; border-radius: 15px; background: Theme.container;
+                    Icon { d: Icons.close; size: 16px; tint: Theme.on-surface; }
+                    TouchArea { clicked => { Shell.mini-mode = 0; } }
+                }
+            }
+        }
+        if Shell.mini-mode == 1: VerticalLayout {
+            x: 10px; y: 46px; width: parent.width - 20px; height: parent.height - 56px; spacing: 6px;
+            Rectangle {
+                height: 54px; border-radius: 14px; background: Theme.container-lowest;
+                Text { x: 10px; y: 4px; width: parent.width - 20px; text: Calc.expr != "" ? Calc.expr : "0"; color: Theme.on-surface; font-family: Theme.display; font-size: 20px; horizontal-alignment: right; overflow: elide; }
+                Text { x: 10px; y: 30px; width: parent.width - 20px; text: Calc.result; color: Theme.primary; font-family: Theme.body; font-size: 14px; horizontal-alignment: right; overflow: elide; }
+            }
+            for row in [
+                ["AC", "⌫", "%", "÷"],
+                ["7", "8", "9", "×"],
+                ["4", "5", "6", "−"],
+                ["1", "2", "3", "+"],
+                ["±", "0", ".", "="],
+            ]: HorizontalLayout {
+                spacing: 5px;
+                for lbl in row: Rectangle {
+                    border-radius: 12px;
+                    background: lbl == "=" ? Theme.primary : Theme.container;
+                    Text { text: lbl; color: lbl == "=" ? Theme.on-primary : Theme.on-surface; font-family: Theme.display; font-size: 16px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { Calc.key(lbl); } }
+                }
+            }
+        }
+        if Shell.mini-mode == 2: VerticalLayout {
+            x: 10px; y: 46px; width: parent.width - 20px; height: parent.height - 56px; spacing: 8px;
+            Rectangle {
+                border-radius: 14px; background: Theme.container-lowest; vertical-stretch: 1;
+                TextInput {
+                    x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
+                    text <=> Shell.mini-note;
+                    color: Theme.on-surface; font-family: Theme.body; font-size: 14px;
+                    single-line: false; wrap: word-wrap;
+                    edited => { Shell.mini-note-changed(self.text); }
+                }
+            }
+            HorizontalLayout {
+                height: 36px; spacing: 8px; alignment: end;
+                PillButton { height: 34px; pad: 14px; label: @tr("Clear"); clicked => { Shell.mini-note = ""; Shell.mini-note-changed(""); } }
+                PillButton { height: 34px; pad: 14px; label: @tr("Save to Notes"); solid: true; clicked => { Shell.mini-note-save(); } }
+            }
+        }
+    }
+
+    // StandBy Desk Clock & Digital Photo Frame overlay (when charging in landscape or launched manually)
+    if Shell.standby-active && !Shell.screen-off: Rectangle {
+        background: #000000;
+        if Shell.standby-has-photo: Image {
+            width: parent.width; height: parent.height;
+            source: Shell.standby-photo; image-fit: cover; opacity: 0.85;
+        }
+        if Shell.standby-has-photo: Rectangle {
+            y: parent.height - 120px; height: 120px; width: parent.width;
+            background: @linear-gradient(180deg, #00000000 0%, #000000c8 100%);
+        }
+        TouchArea { clicked => { Shell.standby-exit(); } }
+        if Shell.standby-has-photo: VerticalLayout {
+            x: 28px; y: parent.height - 102px; width: parent.width - 56px; spacing: 2px;
+            Text { text: Sys.time; color: #ffffff; font-family: Theme.display; font-size: 46px; font-weight: 600; }
+            Text { text: Sys.date + "  ·  " + Sys.battery + "%" + (Sys.charging ? " ⚡" : ""); color: #ffffffcc; font-family: Theme.body; font-size: 15px; }
+        }
+        if !Shell.standby-has-photo: HorizontalLayout {
+            x: 32px; y: 32px; width: parent.width - 64px; height: parent.height - 64px; spacing: 24px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 6px;
+                Text { text: Sys.hours + ":" + Sys.minutes; color: Theme.primary; font-family: Theme.display; font-size: root.land ? 92px : 72px; font-weight: 600; horizontal-alignment: center; }
+                Text { text: Sys.date; color: #d8dde6; font-family: Theme.body; font-size: 18px; horizontal-alignment: center; }
+                Text { text: Sys.battery + "%" + (Sys.charging ? @tr(" · Charging") : ""); color: #6ee7b7; font-family: Theme.body; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+            }
+            if root.land: VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 14px;
+                if Weather.temp != "": Rectangle {
+                    height: 96px; border-radius: 24px; background: #14181e;
+                    VerticalLayout {
+                        padding: 16px; alignment: center; spacing: 4px;
+                        Text { text: Weather.temp + "  " + Weather.place; color: #ffffff; font-family: Theme.display; font-size: 26px; font-weight: 500; overflow: elide; }
+                        Text { text: Weather.desc; color: #aab2c0; font-family: Theme.body; font-size: 14px; overflow: elide; }
+                    }
+                }
+                if Audio.active: Rectangle {
+                    height: 118px; border-radius: 24px; background: #14181e;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        Text { text: Audio.title; color: #ffffff; font-family: Theme.body; font-size: 15px; font-weight: 600; overflow: elide; }
+                        HorizontalLayout {
+                            spacing: 12px; alignment: center; height: 44px;
+                            Rectangle {
+                                width: 44px; height: 44px; border-radius: 22px; background: #262c36;
+                                Icon { d: Icons.prev-f; size: 22px; tint: #ffffff; }
+                                TouchArea { clicked => { Audio.prev(); } }
+                            }
+                            Rectangle {
+                                width: 52px; height: 44px; border-radius: 22px; background: Theme.primary;
+                                Icon { d: Audio.playing ? Icons.pause-f : Icons.play-f; size: 24px; tint: Theme.on-primary; }
+                                TouchArea { clicked => { Audio.toggle(); } }
+                            }
+                            Rectangle {
+                                width: 44px; height: 44px; border-radius: 22px; background: #262c36;
+                                Icon { d: Icons.next-f; size: 22px; tint: #ffffff; }
+                                TouchArea { clicked => { Audio.next(); } }
+                            }
+                        }
+                    }
+                }
+                Text { text: @tr("Tap anywhere to exit StandBy"); color: #ffffff55; font-family: Theme.body; font-size: 13px; horizontal-alignment: center; }
+            }
+        }
+    }
+
+    // Touch Lock overlay: blocks accidental touches during video playback;
+    // unlock with Volume Up + Volume Down together or holding the Unlock badge 1.5s.
+    if Shell.touch-locked && !Shell.screen-off: tlock := Rectangle {
+        property <bool> hint: true;
+        Timer { interval: 3s; running: tlock.hint; triggered => { tlock.hint = false; } }
+        TouchArea { clicked => { tlock.hint = true; } }
+        if tlock.hint: Rectangle {
+            x: (root.width - 284px) / 2; y: 36px; width: 284px; height: 44px; border-radius: 22px;
+            background: #14181ce6; border-width: 1px; border-color: #ffffff30;
+            Icon { x: 14px; y: 12px; d: Icons.lock-f; size: 20px; tint: Theme.primary; }
+            Text { x: 40px; width: 158px; height: parent.height; vertical-alignment: center; text: @tr("Vol+ & Vol− to unlock"); color: #ffffff; font-family: Theme.body; font-size: 13px; font-weight: 500; }
+            Rectangle {
+                x: 202px; y: 6px; width: 76px; height: 32px; border-radius: 16px;
+                background: ut.pressed ? Theme.primary : #ffffff24;
+                Text { text: @tr("Hold"); color: ut.pressed ? Theme.on-primary : #ffffff; font-family: Theme.body; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                ut := TouchArea { }
+                Timer { interval: 1400ms; running: ut.pressed; triggered => { Shell.unlock-touch(); } }
+            }
+        }
+    }
+
     // Screen off: everything black, swallows touches until the power key or double-tap wakes it
     if Shell.screen-off: Rectangle {
         background: black;
@@ -1061,6 +1291,10 @@ export component AppWindow inherits Window {
     if Sys.night-alpha > 0.001 && !Shell.capturing: Rectangle {
         background: #ffa64d.with-alpha(Sys.night-alpha);
         animate background { duration: 1200ms; easing: Theme.ease; }
+    }
+    // Reading / E-Paper mode subtle matte veil (complements Monochrome scheme)
+    if Sys.reading-mode && !Shell.capturing: Rectangle {
+        background: #dcd8ce.with-alpha(0.08);
     }
     }
 }

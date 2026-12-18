@@ -232,6 +232,32 @@ export global Sys {
     in-out property <bool> show-battery-pct: true;
     in-out property <bool> double-tap-sleep: true;
     in-out property <bool> double-tap-wake: true;
+    // Tablet & companion enhancements
+    in-out property <bool> caffeine: false;
+    in-out property <bool> reading-mode: false;
+    in-out property <bool> ereader-mode: false;
+    in-out property <bool> recording: false;
+    in property <string> rec-elapsed: "";
+    in-out property <int> charge-limit: 0;
+    in-out property <int> perf-profile: 1;
+    in-out property <int> sleep-timer-min: 0;
+    in-out property <bool> adblock-on: false;
+    in-out property <bool> pocket-mode: true;
+    in-out property <bool> vol-skip: true;
+    in-out property <bool> three-finger-shot: true;
+    in-out property <bool> smart-rotate: true;
+    in-out property <bool> standby-desk: true;
+    in-out property <bool> standby-photos: false;
+    in-out property <bool> bedtime-on: false;
+    in-out property <bool> android-autohib: true;
+    in-out property <bool> usb-hid: false;
+    in-out property <bool> usb-tether: false;
+    in-out property <bool> webdrop-on: false;
+    in property <string> webdrop-url: "";
+    callback set-charge-limit(int);
+    callback set-perf-profile(int);
+    callback set-sleep-timer(int);
+    callback clean-ram();
     // an accelerometer with a driver: Auto-rotate can work (Display settings)
     in-out property <bool> has-accel: true;
     in-out property <bool> bat-ready: true;
@@ -265,6 +291,26 @@ export global Shell {
     callback haptic();
     // Double-tap on status bar, empty home, lock screen, or turned-off screen
     callback screen-tap(length, length);
+    // Touch lock (blocks accidental touches while watching video)
+    in-out property <bool> touch-locked: false;
+    callback unlock-touch();
+    // Smart floating rotation suggestion button (when auto-rotate is off)
+    in-out property <bool> rot-hint-shown: false;
+    in-out property <int> rot-hint-deg: 0;
+    callback rot-hint-apply();
+    // StandBy desk clock & digital photo frame mode
+    in-out property <bool> standby-active: false;
+    in property <bool> standby-has-photo: false;
+    in property <image> standby-photo;
+    callback standby-exit();
+    callback standby-launch(bool);
+    // Floating mini Calculator (1) / Quick Note (2) overlay
+    in-out property <int> mini-mode: 0;
+    in-out property <string> mini-note: "";
+    callback mini-note-changed(string);
+    callback mini-note-save();
+    // Status bar horizontal swipe brightness pill
+    in-out property <bool> bright-pill: false;
     // Gesture strip: a tap on it is handed to what is under it (x, y in the window)
     callback tap-through(length, length);
     in-out property <bool> gbar-pass: false;
@@ -1288,4 +1334,67 @@ export global SimG {
     callback submit(string);
     callback submit-puk(string, string);
     callback skip();
+}
+
+export struct WifiScanRow {
+    ssid: string,
+    band: string,
+    chan: string,
+    signal: int,
+    dbm: string,
+    security: string,
+    active: bool,
+    crowded: string,
+}
+
+export struct LanHostRow {
+    ip: string,
+    mac: string,
+    state: string,
+}
+
+// Gadgets & PC Companion Hub: USB HID Macro Deck/Touchpad, Web File Drop,
+// PC Sensor Panel & Media Remote, Home Network Diagnostics, StandBy & E-Reader
+export global GadgetsG {
+    in-out property <int> tab: 0;
+    in-out property <int> hid-sub: 0;
+    in property <bool> hid-ready: false;
+    in property <string> hid-status: "Turn on USB HID to use tablet as PC Macro Deck or Touchpad";
+    in property <string> pc-cpu: "--";
+    in property <string> pc-gpu: "--";
+    in property <string> pc-ram: "--";
+    in property <string> pc-fps: "--";
+    in property <string> pc-track: "Waiting for PC companion…";
+    in property <bool> pc-online: false;
+    in-out property <string> monitor-url: "http://172.16.42.2:3131";
+    in-out property <string> ping-host: "1.1.1.1";
+    in property <string> ping-result: "";
+    in property <bool> ping-busy: false;
+    in-out property <string> wol-mac: "";
+    in property <string> wol-status: "";
+    in property <[WifiScanRow]> wifi-scan;
+    in property <bool> wifi-scan-busy: false;
+    in property <string> wifi-summary: "";
+    in property <[LanHostRow]> lan-hosts;
+    in property <bool> lan-scan-busy: false;
+    in property <string> wifi-pass-info: "";
+    in property <string> tablet-temp: "--";
+    in property <string> tablet-ip: "";
+    callback toggle-hid(bool);
+    callback hid-macro(string);
+    callback hid-mouse-move(int, int);
+    callback hid-mouse-click(int);
+    callback hid-mouse-scroll(int);
+    callback toggle-webdrop(bool);
+    callback toggle-tether(bool);
+    callback pc-media(string);
+    callback open-monitor(string);
+    callback refresh-stats();
+    callback run-wifi-analyze();
+    callback run-lan-scan();
+    callback run-ping(string);
+    callback send-wol(string);
+    callback show-wifi-pass();
+    callback open-terminal();
+    callback toggle-ereader();
 }

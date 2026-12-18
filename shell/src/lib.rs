@@ -83,6 +83,10 @@ pub mod ctl_remote;
 pub mod ctl_audio;
 pub mod sensorproxy;
 pub mod system;
+pub mod telex;
+pub mod gestures;
+pub mod ctl_rec;
+pub mod ctl_gadgets;
 pub mod update;
 pub mod web;
 #[cfg(feature = "native")]
