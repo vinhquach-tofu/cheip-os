@@ -56,10 +56,14 @@ fn on_frame(w: u32, h: u32, data: Vec<u8>) {
     });
 }
 
-/// Clockwise degrees for photos and videos: the sensor's turn, less the
-/// screen's when the phone is held on its side
+/// Clockwise degrees for photos and videos: the sensor's turn, adjusted for
+/// screen rotation when the tablet/phone is held on its side
 fn total_rot(cam: &CamInfo, ui_rot: u32) -> u32 {
-    (cam.rotation + 360 - ui_rot % 360) % 360
+    if cam.front {
+        (cam.rotation + ui_rot % 360) % 360
+    } else {
+        (cam.rotation + 360 - ui_rot % 360) % 360
+    }
 }
 
 fn push_labels(ui: &AppWindow, s: &St) {

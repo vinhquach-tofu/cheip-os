@@ -53,6 +53,8 @@ struct Wl {
     pending: Option<String>,
     shown: Option<u32>,
     android_shown: bool,
+    /// Stacked underlying Android windows when permission/system modal dialogs open on top
+    android_stack: Vec<u32>,
 }
 
 thread_local! {
@@ -439,6 +441,21 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
                         WAITING.set(None);
                     }
                     if g.get_app_open() && g.get_app_id().as_str() == app {
+                        if let Some(prev) = w.shown.filter(|&p| p != id) {
+                            if w.android_shown && !w.android_stack.contains(&prev) {
+                                w.android_stack.push(prev);
+                            }
+                        }
+                        w.shown = Some(id);
+                        show = true;
+                    } else if g.get_app_open() && w.android_shown && lower.starts_with("waydroid.") {
+                        // Android permission dialog / chooser / system modal opened over the active app:
+                        // bring it to the foreground and stack the underlying app so it returns on close.
+                        if let Some(prev) = w.shown.filter(|&p| p != id) {
+                            if !w.android_stack.contains(&prev) {
+                                w.android_stack.push(prev);
+                            }
+                        }
                         w.shown = Some(id);
                         show = true;
                     }
@@ -636,15 +653,24 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
         }
         ToUi::Closed { id } => {
             let mut was_shown = false;
+            let mut restore: Option<u32> = None;
             WL.with(|w| {
                 let mut w = w.borrow_mut();
                 w.windows.retain(|_, v| *v != id);
+                w.android_stack.retain(|&v| v != id);
                 if w.shown == Some(id) {
-                    w.shown = None;
-                    was_shown = true;
+                    if let Some(prev) = w.android_stack.pop() {
+                        w.shown = Some(prev);
+                        restore = Some(prev);
+                    } else {
+                        w.shown = None;
+                        was_shown = true;
+                    }
                 }
             });
-            if was_shown {
+            if let Some(prev) = restore {
+                send(ToWl::Show(Some(prev)));
+            } else if was_shown {
                 g.set_wl_has_frame(false);
                 if g.get_app_open() {
                     g.invoke_close_app();
@@ -690,7 +716,11 @@ pub fn open(ui: &AppWindow, app: &str, android: bool) {
     g.set_wl_app(true);
     g.set_wl_has_frame(false);
     g.set_wl_status(if android && !android_session() { "Starting Android. The first time today takes a minute or two".into() } else { "Opening…".into() });
-    WL.with(|w| w.borrow_mut().android_shown = android);
+    WL.with(|w| {
+        let mut w = w.borrow_mut();
+        w.android_shown = android;
+        w.android_stack.clear();
+    });
     ANDROID_SHOWN.store(android, std::sync::atomic::Ordering::Relaxed);
     g.set_wl_kb(false);
     let (win, socket) = WL.with(|w| {
@@ -1316,7 +1346,11 @@ pub fn hide(ui: &AppWindow) {
         // opened, none kept awake): Android freezes, no CPU and its memory
         // free to go to swap. It never did before: Android kept running
         // behind the browser and the native apps (04/12)
-        WL.with(|w| w.borrow_mut().android_shown = false);
+        WL.with(|w| {
+            let mut w = w.borrow_mut();
+            w.android_shown = false;
+            w.android_stack.clear();
+        });
         ANDROID_SHOWN.store(false, Ordering::Relaxed);
         let kept = crate::controller::kept_android();
         // its apps stop first: each one held its own graphics buffers, and a

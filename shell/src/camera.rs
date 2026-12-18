@@ -242,8 +242,137 @@ mod real {
     use gstreamer as gst;
     use gstreamer::prelude::*;
     use gstreamer_app as gst_app;
-    use std::path::Path;
+    use std::os::fd::AsRawFd;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
+
+    const V4L2_CID_FOCUS_ABSOLUTE: u32 = 0x009a_090a;
+    static LAST_FOCUS: AtomicI32 = AtomicI32::new(350);
+
+    #[repr(C)]
+    struct V4l2Control {
+        id: u32,
+        value: i32,
+    }
+
+    fn find_lens_dev() -> Option<&'static PathBuf> {
+        static LENS: OnceLock<Option<PathBuf>> = OnceLock::new();
+        LENS.get_or_init(|| {
+            let rd = std::fs::read_dir("/sys/class/video4linux").ok()?;
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !name.starts_with("v4l-subdev") {
+                    continue;
+                }
+                let dev_name = std::fs::read_to_string(e.path().join("name")).unwrap_or_default().to_lowercase();
+                if ["dw9714", "gt9772", "ak7375", "lc898", "ad5820", "bu64754", "vcm"].iter().any(|k| dev_name.contains(k)) {
+                    return Some(PathBuf::from("/dev").join(name));
+                }
+            }
+            None
+        })
+        .as_ref()
+    }
+
+    fn set_lens_focus(pos: i32) {
+        let pos = pos.clamp(0, 1023);
+        LAST_FOCUS.store(pos, Ordering::Relaxed);
+        let Some(dev) = find_lens_dev() else { return };
+        let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(dev) else { return };
+        const VIDIOC_S_CTRL: u32 = (3 << 30) | ((std::mem::size_of::<V4l2Control>() as u32) << 16) | (0x56 << 8) | 28;
+        let mut ctrl = V4l2Control { id: V4L2_CID_FOCUS_ABSOLUTE, value: pos };
+        // SAFETY: matches kernel struct v4l2_control layout for VIDIOC_S_CTRL
+        let _ = unsafe { libc::ioctl(f.as_raw_fd(), VIDIOC_S_CTRL as _, &mut ctrl) };
+    }
+
+    /// Fast center-ROI edge-contrast sharpness metric for coarse-to-fine VCM autofocus
+    fn focus_sharpness(w: u32, h: u32, rgba: &[u8]) -> f32 {
+        let (w, h) = (w as usize, h as usize);
+        if w < 16 || h < 16 || rgba.len() < w * h * 4 {
+            return 0.0;
+        }
+        let (x0, x1) = (w / 3, (w * 2) / 3);
+        let (y0, y1) = (h / 3, (h * 2) / 3);
+        let mut acc: u64 = 0;
+        let mut cnt: u64 = 0;
+        let mut y = y0;
+        while y + 4 < y1 {
+            let row = y * w * 4;
+            let row_next = (y + 4) * w * 4;
+            let mut x = x0;
+            while x + 4 < x1 {
+                let p = row + x * 4;
+                let g = rgba[p + 1] as i32;
+                let gx = rgba[p + 17] as i32;
+                let gy = rgba[row_next + x * 4 + 1] as i32;
+                acc += (g - gx).unsigned_abs() as u64 + (g - gy).unsigned_abs() as u64;
+                cnt += 1;
+                x += 4;
+            }
+            y += 4;
+        }
+        if cnt == 0 { 0.0 } else { acc as f32 / cnt as f32 }
+    }
+
+    struct AfSweep {
+        steps: Vec<i32>,
+        idx: usize,
+        settle: u8,
+        best_pos: i32,
+        best_score: f32,
+        fine: bool,
+        done: bool,
+    }
+
+    impl AfSweep {
+        fn new() -> Self {
+            Self {
+                steps: vec![140, 240, 340, 440, 540, 640, 740, 840],
+                idx: 0,
+                settle: 4,
+                best_pos: 350,
+                best_score: -1.0,
+                fine: false,
+                done: false,
+            }
+        }
+        fn on_frame(&mut self, w: u32, h: u32, rgba: &[u8]) {
+            if self.done {
+                return;
+            }
+            if self.settle > 0 {
+                self.settle -= 1;
+                if self.settle == 0 && self.idx == 0 && !self.fine {
+                    set_lens_focus(self.steps[0]);
+                    self.settle = 2;
+                }
+                return;
+            }
+            let score = focus_sharpness(w, h, rgba);
+            let cur_pos = self.steps[self.idx];
+            if score > self.best_score {
+                self.best_score = score;
+                self.best_pos = cur_pos;
+            }
+            self.idx += 1;
+            if self.idx < self.steps.len() {
+                set_lens_focus(self.steps[self.idx]);
+                self.settle = 2;
+            } else if !self.fine {
+                self.fine = true;
+                let b = self.best_pos;
+                self.steps = vec![(b - 45).max(40), b, (b + 45).min(980)];
+                self.idx = 0;
+                set_lens_focus(self.steps[0]);
+                self.settle = 2;
+            } else {
+                set_lens_focus(self.best_pos);
+                self.done = true;
+            }
+        }
+    }
 
     fn make(name: &str) -> Result<gst::Element, String> {
         gst::ElementFactory::make(name).build().map_err(|_| format!("GStreamer element {name} missing"))
@@ -320,7 +449,20 @@ mod real {
             caps.set_property("caps", preview_caps());
             let flip = make("videoflip")?;
             flip.set_property_from_str("method", flip_method(rot, mirror));
-            let sink = appsink(on_frame);
+            let af = if !cam.front && find_lens_dev().is_some() {
+                set_lens_focus(LAST_FOCUS.load(Ordering::Relaxed));
+                Some(Mutex::new(AfSweep::new()))
+            } else {
+                None
+            };
+            let sink = appsink(move |w, h, data| {
+                if let Some(af) = &af {
+                    if let Ok(mut g) = af.try_lock() {
+                        g.on_frame(w, h, &data);
+                    }
+                }
+                on_frame(w, h, data);
+            });
             pipe.add_many([&src, &pconv, &caps, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             let recording = rec.is_some();
             if let Some(r) = rec {
@@ -407,6 +549,9 @@ mod real {
         pub fn grab(cam: &CamInfo, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
+            }
+            if !cam.front && find_lens_dev().is_some() {
+                set_lens_focus(LAST_FOCUS.load(Ordering::Relaxed));
             }
             let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1280, 960) };
             // the software ISP leaves a few columns out at the edge: try the

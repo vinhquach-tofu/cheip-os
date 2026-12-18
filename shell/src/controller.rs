@@ -3894,10 +3894,18 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         let Some(ui) = ui_handle() else { return };
         let was_off = ui.global::<Shell>().get_screen_off();
+        let sysg = ui.global::<Sys>();
+        if was_off {
+            if !sysg.get_double_tap_wake() {
+                return;
+            }
+        } else if !sysg.get_double_tap_sleep() {
+            return;
+        }
         on_key(crate::keys::Key::Power);
         if was_off {
             let g = ui.global::<Shell>();
-            if !g.get_screen_off() && ui.global::<Sys>().get_lock_type() == 0 {
+            if !g.get_screen_off() && sysg.get_lock_type() == 0 {
                 g.invoke_unlock();
             }
         }
@@ -4264,6 +4272,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         let rot = pf("autorotate").map(|v| v > 0.5).unwrap_or(false);
         sysg.set_auto_rotate(rot);
+        sysg.set_show_battery_pct(pf("bat_pct").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_double_tap_sleep(pf("dt_sleep").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_double_tap_wake(pf("dt_wake").map(|v| v > 0.5).unwrap_or(true));
         if rot && s.live {
             crate::ctl_rotate::apply(ui, true);
         }

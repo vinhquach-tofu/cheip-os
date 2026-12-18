@@ -544,6 +544,17 @@ export component SettingsApp inherits Rectangle {
             detail: Sys.has-accel ? @tr("Apps turn with the ") + Sys.dev + @tr(", the home stays upright") : @tr("Needs a sensor driver");
             on: Sys.auto-rotate; toggled(v) => { Settings.row-toggled("x:autorotate", v); }
         }
+        Header { text: @tr("   Double-tap"); }
+        SwitchItem {
+            first: true; label: @tr("Double-tap to turn off screen");
+            detail: @tr("Tap twice on the status bar, empty home, or lock screen");
+            on: Sys.double-tap-sleep; toggled(v) => { Settings.row-toggled("p:dt_sleep", v); }
+        }
+        SwitchItem {
+            last: true; label: @tr("Double-tap to wake and unlock");
+            detail: @tr("Tap twice on the turned-off screen before deep sleep");
+            on: Sys.double-tap-wake; toggled(v) => { Settings.row-toggled("p:dt_wake", v); }
+        }
         Header { text: @tr("   Night Light"); }
         SwitchItem { first: true; label: @tr("Night Light"); detail: @tr("Tints the screen amber, easier on the eyes"); on: Sys.night-alpha > 0.001; toggled(v) => { Settings.row-toggled("p:nightlight", v); } }
         MainRow { last: true; icon: Icons.nightlight-f; hue: 1; label: @tr("Night Light settings"); detail: @tr("Intensity and schedule"); clicked => { Settings.row-clicked("nav:nightlight"); } }
@@ -651,6 +662,12 @@ export component SettingsApp inherits Rectangle {
                 value: Sys.saver-auto / 50;
                 changed(v) => { Sys.pref("saver_auto", round(v * 10) * 5); }
             }
+        }
+        Header { text: @tr("   Status bar"); }
+        SwitchItem {
+            first: true; last: true; label: @tr("Show battery percentage");
+            detail: @tr("Show battery level next to the status bar icon");
+            on: Sys.show-battery-pct; toggled(v) => { Settings.row-toggled("p:bat_pct", v); }
         }
         Header { text: @tr("   Alerts"); }
         GroupItem {

@@ -138,8 +138,8 @@ export component StatusBar inherits Rectangle {
     // the shell's own bars (home, lock, switcher, the fixed one over apps)
     in property <bool> system: false;
     in property <bool> notifs: true;
-    // the battery percentage beside the icon
-    in property <bool> pct: true;
+    // the battery percentage beside the icon (quick settings passes true; Settings > Battery controls Sys.show-battery-pct)
+    in property <bool> pct: false;
     height: 28px;
     if root.system || !Shell.app-open: HorizontalLayout {
         width: root.width; height: root.height;
@@ -164,7 +164,7 @@ export component StatusBar inherits Rectangle {
         Rectangle { }
         if Sys.ringer == 1: Icon { d: Icons.vibrate-f; size: 15px; tint: root.fg; y: 6.5px; }
         if Sys.ringer == 2: Icon { d: Icons.bell-off-f; size: 15px; tint: root.fg; y: 6.5px; }
-        if Sys.wifi-on && Sys.has-wifi && Sys.wifi-connected: Icon { d: Sys.wifi-level >= 4 ? Icons.wifi-4 : Sys.wifi-level == 3 ? Icons.wifi-3 : Sys.wifi-level == 2 ? Icons.wifi-2 : Icons.wifi-1; size: 15px; tint: root.fg; y: 6.5px; }
+        if Sys.wifi-on && Sys.has-wifi: Icon { d: Icons.wifi-f; size: 15px; tint: root.fg; opacity: Sys.wifi-connected ? (Sys.wifi-level >= 3 ? 1.0 : Sys.wifi-level == 2 ? 0.82 : 0.68) : 0.4; y: 6.5px; }
         if Sys.dnd-on: Icon { d: Icons.dnd-f; size: 15px; tint: root.fg; y: 6.5px; }
         if Sys.bt-connected: Icon { d: Icons.bluetooth-f; size: 15px; tint: root.fg; y: 6.5px; }
         // mobile network: the generation, then four bars like Android
@@ -179,7 +179,7 @@ export component StatusBar inherits Rectangle {
                 }
             }
         }
-        if Sys.has-battery && root.pct: Text {
+        if Sys.has-battery && (root.pct || Sys.show-battery-pct): Text {
             text: Sys.battery + "%"; color: root.fg; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center;
         }
         if Sys.has-battery: Battery { y: (28px - self.height) / 2; fg: root.fg; }

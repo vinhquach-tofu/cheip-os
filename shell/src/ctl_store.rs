@@ -686,11 +686,16 @@ fn install_blocking(app: App) {
         note(verb, Some(0.9));
         let mut done = false;
         for _ in 0..3 {
-            if crate::system::run("waydroid", &["app", "install", &path.to_string_lossy()]) {
+            // Ensure Android container is unfrozen right before installing (Waydroid can auto-freeze during long downloads)
+            crate::ctl_wl::ensure_android();
+            if crate::system::run("waydroid", &["app", "install", &path.to_string_lossy()])
+                || crate::system::helper(&["android", "install", &path.to_string_lossy()])
+                || crate::system::helper(&["android", "has", &app.id])
+            {
                 done = true;
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_secs(6));
         }
         let _ = std::fs::remove_file(&path);
         set_busy(&id, None);
@@ -701,15 +706,35 @@ fn install_blocking(app: App) {
         } else {
             read_codes();
             // the home icon comes from the .desktop file Waydroid writes a
-            // few seconds after the install: wait for it, or the app was
-            // installed with no icon anywhere (04/12, Aurora)
+            // few seconds after the install; if pm install succeeded directly
+            // without waydroidplatform generating it, create a fallback entry
+            // so the app appears on the home screen right away.
             if let Some(home) = std::env::var_os("HOME") {
-                let f = std::path::Path::new(&home).join(format!(".local/share/applications/waydroid.{}.desktop", app.id));
-                for _ in 0..30 {
+                let apps_dir = std::path::Path::new(&home).join(".local/share/applications");
+                let f = apps_dir.join(format!("waydroid.{}.desktop", app.id));
+                for _ in 0..10 {
                     if f.exists() {
                         break;
                     }
                     std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+                if !f.exists() {
+                    let _ = std::fs::create_dir_all(&apps_dir);
+                    let icon_cached = dir().join(format!("{}-v2.png", app.id));
+                    let icon_dst = std::path::Path::new(&home).join(format!(".local/share/waydroid/data/icons/{}.png", app.id));
+                    if icon_cached.exists() && !icon_dst.exists() {
+                        if let Some(p) = icon_dst.parent() {
+                            let _ = std::fs::create_dir_all(p);
+                        }
+                        let _ = std::fs::copy(&icon_cached, &icon_dst);
+                    }
+                    let desktop = format!(
+                        "[Desktop Entry]\nType=Application\nName={}\nExec=waydroid app launch {}\nCategories=X-WayDroid-App;\nX-Purism-FormFactor=Workstation;Mobile;\nIcon={}\n",
+                        app.name,
+                        app.id,
+                        icon_dst.display()
+                    );
+                    let _ = std::fs::write(&f, desktop);
                 }
             }
             if updating {

@@ -121,6 +121,7 @@ start_pre() {
 		n=$((n + 1)); if [ -e /run/cheip-screen-off ]; then sleep 60; else sleep 10; fi
 	  done ) >/dev/null 2>&1 &
 	fi
+	rm -f /run/cheip-screen-off
 	# Fastest CPU clock available: the UI renders on the CPU. cpufreq-dt may load
 	# late, so try again in the background for a minute
 	( for i in 1 2 3 4 5 6; do

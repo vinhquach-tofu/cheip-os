@@ -228,6 +228,10 @@ export global Sys {
     in-out property <bool> auto-rotate: false;
     in-out property <bool> auto-bright: false;
     in-out property <bool> has-light: false;
+    // User-toggleable status bar & double-tap preferences (Settings > Display / Battery)
+    in-out property <bool> show-battery-pct: true;
+    in-out property <bool> double-tap-sleep: true;
+    in-out property <bool> double-tap-wake: true;
     // an accelerometer with a driver: Auto-rotate can work (Display settings)
     in-out property <bool> has-accel: true;
     in-out property <bool> bat-ready: true;
@@ -331,6 +335,8 @@ export global Shell {
     in-out property <bool> rotating: false;
     // the screen is sideways (landscape)
     in-out property <bool> landscape: false;
+    // on-screen keyboard is currently visible (used to pause auto-rotate while typing)
+    in-out property <bool> kb-open: false;
     // MB just freed by closing apps, shown on the RAM bar (0: none)
     in-out property <int> mem-freed: 0;
     // Modifica della home: riordino, dock, info app

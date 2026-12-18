@@ -724,6 +724,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             sl("sl:brightness", "Brightness", ui.global::<Sys>().get_brightness()),
             sw("x:autobright", "Adaptive brightness", if hw().light { "Follows the light around you" } else { "Bright by day, dim at night" }, pb(st, "autobright", false)),
             if hw().accel || !st.live { sw("x:autorotate", "Auto-rotate screen", crate::system::dev_str("Apps turn with the phone, the home stays upright"), pb(st, "autorotate", false)) } else { off("Auto-rotate screen", "Needs a sensor driver") },
+            sw("p:dt_sleep", "Double-tap to turn off screen", "Tap twice on the status bar, empty home, or lock screen", pb(st, "dt_sleep", true)),
+            sw("p:dt_wake", "Double-tap to wake and unlock", "Tap twice on the turned-off screen before deep sleep", pb(st, "dt_wake", true)),
             nav("nav:nightlight", "Night Light", &night_label(st), i.get_nightlight_f()),
             val("", "System navigation", "3-button or gesture navigation"),
             nav("nav:gestures", "Gestures", "What pressing power twice opens", i.get_gesture_f()),
@@ -859,6 +861,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             radio("navbtn:0", "Gesture navigation", !ui.global::<Sys>().get_nav_buttons()),
             h("Quick actions"),
             val("opt:powerapp", "Press power twice", &format!("Opens: {}", opt(st, "powerapp"))),
+            sw("p:dt_sleep", "Double-tap to turn off screen", "Tap twice on the status bar, empty home, or lock screen", pb(st, "dt_sleep", true)),
+            sw("p:dt_wake", "Double-tap to wake and unlock", "Tap twice on the turned-off screen before deep sleep", pb(st, "dt_wake", true)),
         ]),
         "datetime" => {
             let auto = pb(st, "autotime", true);
@@ -1112,7 +1116,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("android", "Android apps", "waydroid android apk"),
     ("update", "System update", "ota version update upgrade"),
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
-    ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures sleep rotate rotation night frame rate fps refresh hz smooth"),
+    ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures sleep wake double tap rotate rotation night frame rate fps refresh hz smooth"),
     ("datetime", "Date & time", "clock time zone date hour"),
     ("keyboard", "Keyboard", "typing vibration popup keys input"),
 ];
@@ -1733,6 +1737,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
                 if k == "labels" {
                     ui.global::<Style>().set_labels(on);
+                }
+                if k == "bat_pct" {
+                    ui.global::<Sys>().set_show_battery_pct(on);
+                }
+                if k == "dt_sleep" {
+                    ui.global::<Sys>().set_double_tap_sleep(on);
+                }
+                if k == "dt_wake" {
+                    ui.global::<Sys>().set_double_tap_wake(on);
                 }
                 if k == "nightlight" {
                     crate::controller::push_toggles(&ui, &s);

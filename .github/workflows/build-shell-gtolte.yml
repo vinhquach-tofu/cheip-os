@@ -56,6 +56,13 @@ jobs:
           done
           # Smoke-test that host /usr/include/c++/13 is stripped and Alpine sysroot C++20 <stop_token> compiles cleanly
           printf '#include <stop_token>\nint main(){return 0;}\n' | /tmp/cxx-a64 -std=c++20 -I/usr/include/c++/13 -I/usr/include/c++/13/$T -fsyntax-only -x c++ -
+          # Hide host Ubuntu /usr/include/c++/13 while cross-compiling so skia-bindings/bindgen cannot inject host libstdc++ headers ahead of Alpine sysroot headers
+          if [ -d /usr/include/c++ ]; then
+            sudo mv /usr/include/c++ /usr/include/c++.host-disabled
+            sudo mkdir -p /usr/include/c++
+            trap 'sudo rm -rf /usr/include/c++ && sudo mv /usr/include/c++.host-disabled /usr/include/c++ 2>/dev/null || true' EXIT
+          fi
+          CXXVER=$(ls "$SYSROOT/usr/include/c++" | head -n 1)
           export CC_aarch64_unknown_linux_musl=/tmp/cc-a64
           export CXX_aarch64_unknown_linux_musl=/tmp/cxx-a64
           export AR_aarch64_unknown_linux_musl=llvm-ar
@@ -68,7 +75,7 @@ jobs:
           export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
           export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig"
           export SDKTARGETSYSROOT="$SYSROOT"
-          export BINDGEN_EXTRA_CLANG_ARGS="--target=$T --sysroot=$SYSROOT"
+          export BINDGEN_EXTRA_CLANG_ARGS="--target=$T --sysroot=$SYSROOT -isystem $SYSROOT/usr/include/c++/$CXXVER -isystem $SYSROOT/usr/include/c++/$CXXVER/$T"
           cd shell
           cargo build --release --target aarch64-unknown-linux-musl --no-default-features --features device-skia --bin cheip-shell
           B=target/aarch64-unknown-linux-musl/release/cheip-shell

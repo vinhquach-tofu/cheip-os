@@ -1180,8 +1180,12 @@ impl State {
                 // the shell dropped its textures when it hid the window: the
                 // next scene goes out even if the app changed nothing
                 self.last_layout.clear();
-                if let Some(w) = id.and_then(|id| self.wins.iter_mut().find(|w| w.id == id)) {
+                let focus_surf = id.and_then(|id| self.wins.iter_mut().find(|w| w.id == id)).map(|w| {
                     w.dirty = true;
+                    w.top.wl_surface().clone()
+                });
+                if let (Some(s), Some(k)) = (focus_surf, self.seat.get_keyboard()) {
+                    k.set_focus(self, Some(s), SERIAL_COUNTER.next_serial());
                 }
             }
         }

@@ -567,6 +567,23 @@ case "${1:-}" in
 				[ -n "${4:-}" ] || { echo "nothing to share" >&2; exit 2; }
 				acmd 20 activity start-activity -a android.intent.action.SEND -t text/plain -f 0x10000000 --es android.intent.extra.TEXT "$4" -p "$3" >/dev/null 2>&1
 				;;
+			install)
+				# Install a downloaded APK directly through Android's package manager
+				# (does not depend on waydroidplatform binder service, and unfreezes first)
+				apk="${3:-}"
+				case "$apk" in
+					*..* ) echo "bad apk path" >&2; exit 2 ;;
+					/home/*/.cache/cheip/thumbs/store/*.apk|/home/*/.cache/cheip/store/*.apk) ;;
+					*) echo "bad apk path" >&2; exit 2 ;;
+				esac
+				[ -f "$apk" ] || { echo "apk not found" >&2; exit 1; }
+				if [ "$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)" = FROZEN ]; then
+					lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
+				fi
+				sz=$(stat -c %s "$apk" 2>/dev/null || echo 0)
+				[ "$sz" -gt 0 ] || exit 1
+				timeout 120 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/cmd package install -r -S "$sz" < "$apk" 2>&1 | grep -q Success
+				;;
 			has|uninstall|force-stop)
 				case "${3:-}" in
 					*[!A-Za-z0-9._]*|'') echo "bad package" >&2; exit 2 ;;
@@ -577,7 +594,7 @@ case "${1:-}" in
 					force-stop) acmd 15 activity force-stop "$3" >/dev/null 2>&1; true ;;
 				esac
 				;;
-			*) echo "uso: android start|stop|setup|booted|unfreeze|freeze|slim|pkgs|du|has|uninstall|force-stop|perms|perm|share" >&2; exit 2 ;;
+			*) echo "uso: android start|stop|setup|booted|unfreeze|freeze|slim|pkgs|du|install|has|uninstall|force-stop|perms|perm|share" >&2; exit 2 ;;
 		esac
 		;;
 	browser)
@@ -799,7 +816,7 @@ case "${1:-}" in
 					EOF
 				elif grep -q "samsung-gtowifi" /proc/asound/cards 2>/dev/null; then
 					cat > /etc/asound.conf.new <<-'EOF'
-					# Cheip OS: SM-T295 / samsung-gtowifi playback (MultiMedia1) + mic capture (MultiMedia2)
+					# Cheip OS: sound goes to the phone, v2
 					pcm.cheipasym {
 						type asym
 						playback.pcm "hw:samsunggtowifi,0"

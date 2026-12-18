@@ -100,6 +100,57 @@ for z in /sys/class/thermal/thermal_zone*; do
 	done
 done
 
+# Ensure SM-T295 accelerometer udev mount matrix (fixes det=-1 reflection on qcom-smgr-accel)
+if [ ! -f /etc/udev/rules.d/61-gtolte-accel.rules ]; then
+	mkdir -p /etc/udev/rules.d
+	cat > /etc/udev/rules.d/61-gtolte-accel.rules <<-'EOF'
+	SUBSYSTEM=="iio", ATTR{name}=="qcom-smgr-accel", ENV{ACCEL_MOUNT_MATRIX}="0, -1, 0; -1, 0, 0; 0, 0, -1"
+	EOF
+	udevadm control --reload-rules 2>/dev/null || true
+	udevadm trigger --subsystem-match=iio 2>/dev/null || true
+fi
+
+# Ensure neutral SoftISP tuning for hi846 rear & gc2375h front (removes green IMX355 CCM bias)
+if [ -d /usr/share/libcamera/ipa/softisp ]; then
+	cat > /usr/share/libcamera/ipa/softisp/hi846.yaml <<-'EOF'
+	# SPDX-License-Identifier: CC0-1.0
+	%YAML 1.1
+	---
+	version: 1
+	algorithms:
+	  - BlackLevel:
+	      blackLevel: 4096
+	  - Awb:
+	  - Ccm:
+	      ccms:
+	        - ct: 4500
+	          ccm: [ 1.12, -0.08, -0.04,
+	                -0.05,  0.94, -0.05,
+	                -0.04, -0.08,  1.12 ]
+	  - Adjust:
+	  - Agc:
+	...
+	EOF
+	cat > /usr/share/libcamera/ipa/softisp/gc2375h.yaml <<-'EOF'
+	# SPDX-License-Identifier: CC0-1.0
+	%YAML 1.1
+	---
+	version: 1
+	algorithms:
+	  - BlackLevel:
+	  - Awb:
+	  - Ccm:
+	      ccms:
+	        - ct: 4500
+	          ccm: [ 1.12, -0.08, -0.04,
+	                -0.05,  0.94, -0.05,
+	                -0.04, -0.08,  1.12 ]
+	  - Adjust:
+	  - Agc:
+	...
+	EOF
+fi
+
 # Initialize ALSA UCM speaker + internal microphone routing in the background once QDSP6 registers card0
 if command -v alsaucm >/dev/null 2>&1; then
 	(

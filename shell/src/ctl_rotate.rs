@@ -83,7 +83,7 @@ fn settle(o: Option<u32>, last: &mut Option<u32>, same: &mut u32) {
         *same = 0;
     }
     *last = o;
-    if let (Some(o), true) = (o, *same >= 2) {
+    if let (Some(o), true) = (o, *same >= 4) {
         WANTED.store(o, Ordering::Relaxed);
     }
 }
@@ -259,6 +259,10 @@ fn tick() {
     let Some(ui) = ui_handle() else { return };
     let on = ui.global::<Sys>().get_auto_rotate();
     SCREEN_ON.store(!ui.global::<Shell>().get_screen_off(), Ordering::Relaxed);
+    // Keep orientation locked while the on-screen keyboard is open so typing never spins the layout
+    if ui.global::<Shell>().get_kb_open() {
+        return;
+    }
     let ok = allowed(&ui);
     let manual = MANUAL.load(Ordering::Relaxed);
     if manual != u32::MAX && !ok {
