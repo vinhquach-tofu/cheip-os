@@ -2,10 +2,12 @@
 rc-update del cheip-firmware default >/dev/null 2>&1 || true
 rm -f /etc/runlevels/default/cheip-firmware
 mkdir -p /etc/runlevels/default
-for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa cheip-shell; do
+for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa iio-sensor-proxy cheip-usb cheip-shell; do
 	rc-update add "$svc" default >/dev/null 2>&1 || true
 	if [ -x "/etc/init.d/$svc" ] && [ ! -e "/etc/runlevels/default/$svc" ]; then
 		ln -sf "/etc/init.d/$svc" "/etc/runlevels/default/$svc"
 	fi
 done
+rc-update del unudhcpd.usb0 boot >/dev/null 2>&1 || true
+rm -f /etc/runlevels/boot/unudhcpd.usb0
 exit 0

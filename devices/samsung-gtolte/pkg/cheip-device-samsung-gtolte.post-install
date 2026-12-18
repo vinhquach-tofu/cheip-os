@@ -6,12 +6,16 @@ rm -f /etc/runlevels/default/cheip-firmware
 # Extract proprietary Qualcomm firmware from this tablet's own eMMC partitions on first boot
 # and ensure core OpenRC services are enabled even when rc-update is skipped inside pmbootstrap chroot
 mkdir -p /etc/runlevels/default
-for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa iio-sensor-proxy cheip-shell; do
+for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa iio-sensor-proxy cheip-usb cheip-shell; do
 	rc-update add "$svc" default >/dev/null 2>&1 || true
 	if [ -x "/etc/init.d/$svc" ] && [ ! -e "/etc/runlevels/default/$svc" ]; then
 		ln -sf "/etc/init.d/$svc" "/etc/runlevels/default/$svc"
 	fi
 done
+# cheip-usb manages the composite gadget (ACM + NCM + MTP) and its own udhcpd;
+# remove pmOS's unudhcpd.usb0 so usb0 does not conflict with ncm.cheip.
+rc-update del unudhcpd.usb0 boot >/dev/null 2>&1 || true
+rm -f /etc/runlevels/boot/unudhcpd.usb0
 # Keep Bluetooth adapter off by default at boot (saves battery and avoids 2.4 GHz WCN3660B coexistence overhead)
 if [ -f /etc/bluetooth/main.conf ]; then
 	if grep -qE '^#?AutoEnable=' /etc/bluetooth/main.conf; then

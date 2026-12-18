@@ -17,7 +17,8 @@ LOG=/var/log/cheip-usb.txt
 # priority
 mtp_start() {
 	command -v umtprd >/dev/null || { echo "mtp: umtprd missing"; return 1; }
-	[ -e "$G/cheip/configs/c.1/ffs.mtp" ] && return 0
+	[ -e "$G/cheip/configs/c.1/ffs.mtp" ] && pgrep -x umtprd >/dev/null && [ -e /dev/ffs-mtp/ep1 ] && return 0
+	rm -f "$G/cheip/configs/c.1/ffs.mtp"
 	mkdir -p "$G/cheip/functions/ffs.mtp" 2>/dev/null
 	mkdir -p /dev/ffs-mtp
 	mountpoint -q /dev/ffs-mtp || mount -t functionfs mtp /dev/ffs-mtp 2>/dev/null
@@ -36,7 +37,7 @@ mtp_start() {
 	[ -n "$H" ] || H=$(awk -F: '$3 == 10000 {print $6}' /etc/passwd); H=${H:-/home/cheip}
 	# the whole microSD home first (what Windows shows as the phone), then
 	# the usual folders; inotify stays off (0.4.86 froze with it on)
-	STORES="storage \"$H\" \"microSD\" \"rw\"
+	STORES="storage \"$H\" \"Internal storage\" \"rw\"
 "
 	for d in Documents Downloads Pictures Music Movies; do
 		[ -d "$H/$d" ] || { mkdir -p "$H/$d" && chown "$UID_:$GID_" "$H/$d"; }
@@ -74,7 +75,7 @@ usb_epout_path "/dev/ffs-mtp/ep2"
 usb_epint_path "/dev/ffs-mtp/ep3"
 usb_max_packet_size 0x200
 CONF
-	pkill -x umtprd 2>/dev/null
+	pkill -x umtprd 2>/dev/null && sleep 0.3
 	nice -n 10 umtprd >/var/log/cheip-mtp.txt 2>&1 &
 	i=0; while [ ! -e /dev/ffs-mtp/ep1 ] && [ $i -lt 10 ]; do sleep 0.5; i=$((i+1)); done
 	if [ -e /dev/ffs-mtp/ep1 ]; then
@@ -88,8 +89,74 @@ CONF
 
 mtp_stop() {
 	rm -f "$G/cheip/configs/c.1/ffs.mtp"
-	pkill -x umtprd 2>/dev/null
+	pkill -x umtprd 2>/dev/null && sleep 0.2
 	echo "Serial + network" > "$G/cheip/configs/c.1/strings/0x409/configuration" 2>/dev/null
+}
+
+# Free the UDC from any initramfs gadget (e.g. postmarketOS g1) and release
+# its stale usb0 address/DHCP server so ncm.cheip cleanly owns 172.16.42.1.
+cleanup_other_gadgets() {
+	rc-service unudhcpd.usb0 stop >/dev/null 2>&1 || true
+	pkill -x unudhcpd 2>/dev/null || true
+	for g in "$G"/*; do
+		[ -d "$g" ] && [ "$(basename "$g")" != cheip ] || continue
+		[ -f "$g/UDC" ] && echo "" > "$g/UDC" 2>/dev/null || true
+		for f in "$g"/functions/*/ifname; do
+			[ -r "$f" ] || continue
+			old_if=$(cat "$f" 2>/dev/null)
+			if [ -n "$old_if" ]; then
+				ip addr flush dev "$old_if" 2>/dev/null || true
+				ip link set "$old_if" down 2>/dev/null || true
+			fi
+		done
+	done
+}
+
+create_gadget() {
+	[ -d "$G/cheip" ] && return 0
+	mkdir -p "$G/cheip" && (
+		cd "$G/cheip" || exit 1
+		echo 0x1d6b > idVendor
+		echo 0x0104 > idProduct
+		echo 0x0200 > bcdUSB
+		# Composite with interface association (Windows binds each function)
+		echo 0xEF > bDeviceClass; echo 0x02 > bDeviceSubClass; echo 0x01 > bDeviceProtocol
+		mkdir -p strings/0x409
+		echo "cheip-735" > strings/0x409/serialnumber
+		echo "Cheip Studio" > strings/0x409/manufacturer
+		echo "Cheip OS" > strings/0x409/product
+		mkdir -p configs/c.1/strings/0x409
+		echo "Serial + network" > configs/c.1/strings/0x409/configuration
+		echo 500 > configs/c.1/MaxPower
+		mkdir -p functions/acm.GS0 functions/ncm.cheip
+		# the same network card at every boot: with new random MAC addresses
+		# the PC saw a new card each time, and each one took a DHCP lease
+		M=/var/lib/cheip/usb-mac
+		grep -qE '^([0-9a-f]{2}:){4}[0-9a-f]{2}$' "$M" 2>/dev/null ||
+			{ mkdir -p /var/lib/cheip; od -An -N5 -tx1 /dev/urandom | awk '{print $1":"$2":"$3":"$4":"$5}' > "$M"; }
+		echo "02:$(cat "$M")" > functions/ncm.cheip/dev_addr
+		echo "06:$(cat "$M")" > functions/ncm.cheip/host_addr
+		ln -s functions/acm.GS0 configs/c.1/
+		ln -s functions/ncm.cheip configs/c.1/
+	)
+}
+
+bring_up_net() {
+	IF=$(cat "$G/cheip/functions/ncm.cheip/ifname" 2>/dev/null)
+	[ -n "$IF" ] || return 0
+	ip addr add 172.16.42.1/24 dev "$IF" 2>/dev/null || true
+	ip link set "$IF" up 2>/dev/null || true
+	# leases in RAM: the clock starts again in 1970 at each boot, so leases
+	# kept on disk never ran out and filled the pool after a few boots
+	cat > /run/cheip-udhcpd.conf <<CONF
+start 172.16.42.2
+end 172.16.42.20
+interface $IF
+option subnet 255.255.255.0
+lease_file /run/cheip-udhcpd.leases
+CONF
+	touch /run/cheip-udhcpd.leases
+	pgrep -f cheip-udhcpd.conf >/dev/null || udhcpd -f /run/cheip-udhcpd.conf >/dev/null 2>&1 &
 }
 
 # "cheip-usb files": File transfer switched in Settings. The gadget is
@@ -99,9 +166,18 @@ if [ "${1:-}" = files ]; then
 	# its own log: the boot log is rewritten at every start
 	exec >>/var/log/cheip-usb-files.txt 2>&1
 	echo "== $(date) files $( [ -e /var/lib/cheip/mtp ] && echo on || echo off )"
+	modprobe libcomposite 2>/dev/null || true
+	modprobe usb_f_acm 2>/dev/null || true
+	modprobe usb_f_ncm 2>/dev/null || true
+	modprobe usb_f_fs 2>/dev/null || true
+	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
 	G=/sys/kernel/config/usb_gadget
-	[ -d "$G/cheip" ] || { echo "files: no gadget"; exit 1; }
+	if [ ! -d "$G/cheip" ]; then
+		cleanup_other_gadgets
+		create_gadget || { echo "files: failed to create gadget"; exit 1; }
+	fi
 	UDC=$(cat "$G/cheip/UDC" 2>/dev/null); [ -n "$UDC" ] || UDC=$(ls /sys/class/udc | head -n 1)
+	[ -n "$UDC" ] || { echo "files: no UDC"; exit 1; }
 	echo "" > "$G/cheip/UDC" 2>/dev/null
 	mtp_stop
 	[ -e /var/lib/cheip/mtp ] && mtp_start
@@ -109,12 +185,7 @@ if [ "${1:-}" = files ]; then
 	echo "files: $( [ -e "$G/cheip/configs/c.1/ffs.mtp" ] && echo on || echo off )"
 	# the rebind takes the network card down: its address back on, so the
 	# PC keeps reaching the phone over the cable (SSH, logs) with files on
-	IF=$(cat "$G/cheip/functions/ncm.cheip/ifname" 2>/dev/null)
-	if [ -n "$IF" ]; then
-		ip addr add 172.16.42.1/24 dev "$IF" 2>/dev/null
-		ip link set "$IF" up 2>/dev/null
-		pgrep -f cheip-udhcpd.conf >/dev/null || udhcpd -f /run/cheip-udhcpd.conf >/dev/null 2>&1 &
-	fi
+	bring_up_net
 	# asked for file transfer but MTP did not come up: say so (the switch
 	# in Settings goes back off instead of lying)
 	if [ -e /var/lib/cheip/mtp ] && [ ! -e "$G/cheip/configs/c.1/ffs.mtp" ]; then
@@ -124,7 +195,10 @@ if [ "${1:-}" = files ]; then
 	exit 0
 fi
 exec >"$LOG" 2>&1
-modprobe libcomposite; modprobe usb_f_acm; modprobe usb_f_ncm; modprobe usb_f_fs 2>/dev/null
+modprobe libcomposite 2>/dev/null || true
+modprobe usb_f_acm 2>/dev/null || true
+modprobe usb_f_ncm 2>/dev/null || true
+modprobe usb_f_fs 2>/dev/null || true
 mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
 G=/sys/kernel/config/usb_gadget
 
@@ -135,36 +209,8 @@ UDC=$(ls /sys/class/udc | head -n 1)
 echo "udc: ${UDC:-none} after ${i}s"
 [ -n "$UDC" ] || exit 0
 
-# Free the controller from the gadget left by the initramfs
-for g in "$G"/*; do
-	[ -f "$g/UDC" ] && [ "$(basename "$g")" != cheip ] && echo "" > "$g/UDC" 2>/dev/null
-done
-
-if [ ! -d "$G/cheip" ]; then
-	mkdir -p "$G/cheip" && cd "$G/cheip" || exit 1
-	echo 0x1d6b > idVendor
-	echo 0x0104 > idProduct
-	echo 0x0200 > bcdUSB
-	# Composite with interface association (Windows binds each function)
-	echo 0xEF > bDeviceClass; echo 0x02 > bDeviceSubClass; echo 0x01 > bDeviceProtocol
-	mkdir -p strings/0x409
-	echo "cheip-735" > strings/0x409/serialnumber
-	echo "Cheip Studio" > strings/0x409/manufacturer
-	echo "Cheip OS" > strings/0x409/product
-	mkdir -p configs/c.1/strings/0x409
-	echo "Serial + network" > configs/c.1/strings/0x409/configuration
-	echo 500 > configs/c.1/MaxPower
-	mkdir -p functions/acm.GS0 functions/ncm.cheip
-	# the same network card at every boot: with new random MAC addresses
-	# the PC saw a new card each time, and each one took a DHCP lease
-	M=/var/lib/cheip/usb-mac
-	grep -qE '^([0-9a-f]{2}:){4}[0-9a-f]{2}$' "$M" 2>/dev/null ||
-		{ mkdir -p /var/lib/cheip; od -An -N5 -tx1 /dev/urandom | awk '{print $1":"$2":"$3":"$4":"$5}' > "$M"; }
-	echo "02:$(cat "$M")" > functions/ncm.cheip/dev_addr
-	echo "06:$(cat "$M")" > functions/ncm.cheip/host_addr
-	ln -s functions/acm.GS0 configs/c.1/
-	ln -s functions/ncm.cheip configs/c.1/
-fi
+cleanup_other_gadgets
+create_gadget || exit 1
 [ -e /var/lib/cheip/mtp ] && mtp_start
 echo "$UDC" > "$G/cheip/UDC" || {
 	# never lose the serial port and the network because of MTP
@@ -191,19 +237,7 @@ fi
 echo "state: $(st)"
 dmesg | grep -iE "ci_hdrc|msm_hsusb|usb-hs-phy|ulpi|gadget|udc|extcon|smbb" | tail -n 15
 
-IF=$(cat "$G/cheip/functions/ncm.cheip/ifname")
-ip addr add 172.16.42.1/24 dev "$IF" 2>/dev/null
-ip link set "$IF" up
-# leases in RAM: the clock starts again in 1970 at each boot, so leases
-# kept on disk never ran out and filled the pool after a few boots
-cat > /run/cheip-udhcpd.conf <<CONF
-start 172.16.42.2
-end 172.16.42.20
-interface $IF
-option subnet 255.255.255.0
-lease_file /run/cheip-udhcpd.leases
-CONF
-udhcpd -f /run/cheip-udhcpd.conf &
+bring_up_net
 
 # What the phone is doing, on the serial port: only when debugging
 # (/var/lib/cheip/debug). It ran every 15 s for good and kept the phone awake

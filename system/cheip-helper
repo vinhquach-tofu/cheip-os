@@ -1049,16 +1049,27 @@ PY
 			case "$(cat "$d/name" 2>/dev/null || true)$d" in *gpu*|*kgsl*|*adreno*) ;; *) continue ;; esac
 			fr=$(tr ' ' '\n' < "$d/available_frequencies" 2>/dev/null | grep -E '^[0-9]+$' | sort -n || true)
 			[ -n "$fr" ] || continue
+			lo=$(echo "$fr" | head -n 1)
+			s2=$(echo "$fr" | sed -n 2p); [ -n "$s2" ] || s2=$lo
+			hi=$(echo "$fr" | tail -n 1)
 			if [ -e /run/cheip-screen-off ]; then
-				# screen off: nothing to draw, the lowest step (it was the top)
-				g=$(echo "$fr" | head -n 1)
+				# screen off: nothing to draw, lowest step & relaxed polling
+				gmax=$lo; gmin=$lo; poll=50
 			elif [ $cores = off ]; then
-				# second step from the bottom (the lowest one stutters scrolling)
-				g=$(echo "$fr" | sed -n 2p); [ -n "$g" ] || g=$(echo "$fr" | head -n 1)
+				# battery saver: second step cap, lowest floor
+				gmax=$s2; gmin=$lo; poll=50
 			else
-				g=$(echo "$fr" | tail -n 1)
+				# awake normal: keep GPU floor at 2nd step (e.g. 216 MHz on Adreno 504)
+				# so Frame 1 of any swipe never stalls at 19.2 MHz XO clock while HW
+				# runtime-PM still suspends the GPU after 66 ms idle; 15 ms polling
+				# ramps to top speed within 1 frame.
+				gmax=$hi; gmin=$s2; poll=15
 			fi
-			echo "$g" > "$d/max_freq" 2>/dev/null || true
+			# Write min_freq <= max_freq safely in both ramp-up and ramp-down directions
+			echo "$lo" > "$d/min_freq" 2>/dev/null || true
+			echo "$gmax" > "$d/max_freq" 2>/dev/null || true
+			echo "$gmin" > "$d/min_freq" 2>/dev/null || true
+			[ -w "$d/polling_interval" ] && echo "$poll" > "$d/polling_interval" 2>/dev/null || true
 		done
 		K=/sys/class/kgsl/kgsl-3d0
 		if [ -w $K/max_pwrlevel ] && [ -r $K/num_pwrlevels ]; then
@@ -1109,8 +1120,10 @@ PY
 		for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
 			[ -w "$f" ] && echo "$min" > "$f" 2>/dev/null || true
 		done
-		for f in /sys/devices/system/cpu/cpufreq/policy*/schedutil/rate_limit_us; do
-			[ -w "$f" ] && echo 1000 > "$f" 2>/dev/null || true
+		rl=1000
+		[ "${2}" = off ] && rl=10000
+		for f in /sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us /sys/devices/system/cpu/cpufreq/policy*/schedutil/rate_limit_us; do
+			[ -w "$f" ] && echo "$rl" > "$f" 2>/dev/null || true
 		done
 		;;
 	sleep)
