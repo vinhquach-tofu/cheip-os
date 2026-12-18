@@ -3,6 +3,13 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+static STORE_WRITE_LOCK: Mutex<()> = Mutex::new(());
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+static STORE_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+static STORE_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Note {
@@ -269,12 +276,23 @@ impl Store {
     /// Flush data.json atomically right away (used before planned restart & in tests)
     pub fn save_sync(&self) {
         let Some(path) = &self.path else { return };
-        if let Ok(s) = serde_json::to_string_pretty(&self.data) {
-            Self::write_atomic(path, &s);
+        let Ok(s) = serde_json::to_string_pretty(&self.data) else { return };
+        let _guard = STORE_WRITE_LOCK.lock().ok();
+        #[cfg(all(not(test), not(target_arch = "wasm32")))]
+        {
+            if let Ok(mut g) = STORE_PENDING.lock() {
+                *g = None;
+            }
         }
+        Self::write_atomic_locked(path, &s);
     }
 
     fn write_atomic(path: &std::path::Path, s: &str) {
+        let _guard = STORE_WRITE_LOCK.lock().ok();
+        Self::write_atomic_locked(path, s);
+    }
+
+    fn write_atomic_locked(path: &std::path::Path, s: &str) {
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
@@ -302,23 +320,21 @@ impl Store {
         }
         #[cfg(all(not(test), not(target_arch = "wasm32")))]
         {
-            use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
-            static PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
-            static RUNNING: AtomicBool = AtomicBool::new(false);
-            if let Ok(mut g) = PENDING.lock() {
+            use std::sync::atomic::Ordering;
+            if let Ok(mut g) = STORE_PENDING.lock() {
                 *g = Some((path.clone(), s));
             }
-            if RUNNING.swap(true, Ordering::SeqCst) {
+            if STORE_RUNNING.swap(true, Ordering::SeqCst) {
                 return;
             }
             std::thread::spawn(|| loop {
-                let next = PENDING.lock().ok().and_then(|mut g| g.take());
+                let next = STORE_PENDING.lock().ok().and_then(|mut g| g.take());
                 match next {
                     Some((p, data)) => Self::write_atomic(&p, &data),
                     None => {
-                        RUNNING.store(false, Ordering::SeqCst);
-                        let more = PENDING.lock().ok().map(|g| g.is_some()).unwrap_or(false);
-                        if more && !RUNNING.swap(true, Ordering::SeqCst) {
+                        STORE_RUNNING.store(false, Ordering::SeqCst);
+                        let more = STORE_PENDING.lock().ok().map(|g| g.is_some()).unwrap_or(false);
+                        if more && !STORE_RUNNING.swap(true, Ordering::SeqCst) {
                             continue;
                         }
                         return;

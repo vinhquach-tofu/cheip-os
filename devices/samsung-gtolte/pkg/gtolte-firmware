@@ -189,6 +189,19 @@ fi
 modprobe hidp 2>/dev/null || true
 mkdir -p /usr/var/lib/bluealsa 2>/dev/null || true
 
+# Copy 1-click PC Companion installers into user's ~/PC-Companion/ for easy USB/WebDrop access
+if [ -d /usr/share/cheip/pc-companion ]; then
+	for _uh in /home/*; do
+		[ -d "$_uh" ] || continue
+		_u="$(basename "$_uh")"
+		mkdir -p "$_uh/PC-Companion"
+		cp -f /usr/share/cheip/pc-companion/Install-Windows-60fps.bat "$_uh/PC-Companion/" 2>/dev/null || true
+		cp -f /usr/share/cheip/pc-companion/Install-Linux-60fps.sh "$_uh/PC-Companion/" 2>/dev/null || true
+		chmod 755 "$_uh/PC-Companion/Install-Linux-60fps.sh" 2>/dev/null || true
+		chown -R "$_u:$_u" "$_uh/PC-Companion" 2>/dev/null || chown -R "$_u" "$_uh/PC-Companion" 2>/dev/null || true
+	done
+fi
+
 # Initialize ALSA UCM speaker + internal microphone routing in the background once QDSP6 registers card0
 if command -v alsaucm >/dev/null 2>&1; then
 	(

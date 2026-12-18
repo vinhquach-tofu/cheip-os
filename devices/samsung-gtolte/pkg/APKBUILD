@@ -26,6 +26,10 @@ source="
 	gtolte-firmware
 	gtolte-firmware.initd
 	gtolte-wifi.conf
+	gtolte-pc-display
+	gtolte-mirror
+	Install-Windows-60fps.bat
+	Install-Linux-60fps.sh
 	ucm-gtowifi-HiFi.conf
 	ucm-gtowifi.conf
 "
@@ -37,6 +41,10 @@ package() {
 	install -Dm755 "$srcdir"/cheip-sleep "$pkgdir"/usr/libexec/cheip/cheip-sleep
 	install -Dm755 "$srcdir"/gtolte-firmware "$pkgdir"/usr/libexec/cheip/gtolte-firmware
 	install -Dm755 "$srcdir"/gtolte-firmware.initd "$pkgdir"/etc/init.d/gtolte-firmware
+	install -Dm755 "$srcdir"/gtolte-pc-display "$pkgdir"/usr/libexec/cheip/gtolte-pc-display
+	install -Dm755 "$srcdir"/gtolte-mirror "$pkgdir"/usr/libexec/cheip/gtolte-mirror
+	install -Dm644 "$srcdir"/Install-Windows-60fps.bat "$pkgdir"/usr/share/cheip/pc-companion/Install-Windows-60fps.bat
+	install -Dm755 "$srcdir"/Install-Linux-60fps.sh "$pkgdir"/usr/share/cheip/pc-companion/Install-Linux-60fps.sh
 	install -Dm644 "$srcdir"/gtolte-wifi.conf "$pkgdir"/etc/NetworkManager/conf.d/gtolte-wifi.conf
 
 	# ALSA UCM2 profiles for SM-T290/SM-T295 (QDSP6 + dual AW87319 stereo amps)

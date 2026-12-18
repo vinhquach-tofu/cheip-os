@@ -1104,20 +1104,24 @@ export component AppWindow inherits Window {
         background: Theme.container-high;
         border-width: 1px; border-color: Theme.outline-variant;
         TouchArea { }
-        // Draggable title bar + Calc/Note switcher + Close
+        // Draggable title bar + Calc/Note switcher + Close (window-space delta prevents feedback jitter)
         mhdr := Rectangle {
             x: 0; y: 0; width: parent.width; height: 42px;
             property <length> px0: 0px;
             property <length> py0: 0px;
+            property <length> ax0: 0px;
+            property <length> ay0: 0px;
             TouchArea {
                 pointer-event(ev) => {
                     if (ev.kind == PointerEventKind.down) {
                         mhdr.px0 = minip.ox; mhdr.py0 = minip.oy;
+                        mhdr.ax0 = self.absolute-position.x + self.mouse-x;
+                        mhdr.ay0 = self.absolute-position.y + self.mouse-y;
                     }
                 }
                 moved => {
-                    minip.ox = mhdr.px0 + (self.mouse-x - self.pressed-x);
-                    minip.oy = mhdr.py0 + (self.mouse-y - self.pressed-y);
+                    minip.ox = mhdr.px0 + (self.absolute-position.x + self.mouse-x - mhdr.ax0);
+                    minip.oy = mhdr.py0 + (self.absolute-position.y + self.mouse-y - mhdr.ay0);
                 }
             }
             HorizontalLayout {

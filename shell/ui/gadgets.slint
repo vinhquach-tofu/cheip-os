@@ -57,12 +57,13 @@ export component GadgetsApp inherits Rectangle {
     }
     AppGear { x: root.width - 54px; y: 32px; app: "gadgets"; }
 
-    // Main content area
+    // Main content area (pause scroll interception while USB Touchpad is active)
     Flickable {
         x: root.rail-w + 14px; y: 80px;
         width: root.width - root.rail-w - 28px;
         height: root.height - 80px - root.bar-h - 8px;
-        viewport-height: content.preferred-height + 28px;
+        content-height: content.preferred-height + 28px;
+        interactive: !(GadgetsG.tab == 0 && GadgetsG.hid-sub == 2);
 
         content := VerticalLayout {
             width: parent.width;
@@ -203,6 +204,21 @@ export component GadgetsApp inherits Rectangle {
                     Switch { x: parent.width - 68px; y: 22px; on: Sys.webdrop-on; toggled(v) => { GadgetsG.toggle-webdrop(v); } }
                 }
 
+                // Tab -> PC Live Screen Mirror & Remote Control (scrcpy-style in browser, /mirror + /pc)
+                GCard {
+                    height: Sys.mirror-on ? 104px : 76px;
+                    VerticalLayout {
+                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 3px;
+                        Text { text: @tr("Live Screen Mirror (Tab → PC)"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
+                        Text {
+                            text: Sys.mirror-on ? Sys.mirror-url : @tr("Off (0 MB RAM) · Control tablet in PC browser at /mirror & /pc");
+                            color: Sys.mirror-on ? Theme.primary : Theme.on-surface-variant;
+                            font-family: Theme.body; font-size: 13px; wrap: word-wrap;
+                        }
+                    }
+                    Switch { x: parent.width - 68px; y: 22px; on: Sys.mirror-on; toggled(v) => { GadgetsG.toggle-mirror(v); } }
+                }
+
                 // USB Wi-Fi Tethering
                 GCard {
                     height: 76px;
@@ -259,17 +275,22 @@ export component GadgetsApp inherits Rectangle {
                     }
                 }
 
-                // Secondary Monitor Fullscreen Client Launcher
+                // Secondary Monitor Fullscreen Client Launcher (60 FPS Venus HW decode + Web URL)
                 GCard {
-                    height: 130px;
+                    height: 174px;
                     VerticalLayout {
                         padding: 16px; spacing: 10px;
-                        Text { text: @tr("Secondary Monitor Client (Deskreen / VNC / Stream URL)"); color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: @tr("Secondary Monitor (PC → Tab 60 FPS)"); color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            PillButton { label: @tr("60 FPS Receiver"); icon: Icons.video-f; active: true; clicked => { GadgetsG.launch-pc-display(); } }
+                        }
                         HorizontalLayout {
                             spacing: 8px; height: 52px;
                             Field { horizontal-stretch: 1; placeholder: "http://172.16.42.2:3131"; text <=> GadgetsG.monitor-url; accepted(u) => { GadgetsG.open-monitor(u); } }
                             PillButton { label: @tr("Open"); icon: Icons.cast-f; solid: true; clicked => { GadgetsG.open-monitor(GadgetsG.monitor-url); } }
                         }
+                        Text { text: @tr("Installers in ~/PC-Companion & http://172.16.42.1/pc"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
                     }
                 }
             }
@@ -361,12 +382,19 @@ export component GadgetsApp inherits Rectangle {
                             PillButton { label: GadgetsG.lan-scan-busy ? @tr("Scanning…") : @tr("Scan LAN"); icon: Icons.refresh; active: true; clicked => { GadgetsG.run-lan-scan(); } }
                         }
                         for h in GadgetsG.lan-hosts: Rectangle {
-                            height: 34px; border-radius: 10px; background: Theme.container-lowest;
+                            height: 34px; border-radius: 10px; background: lht.pressed ? Theme.primary-container : Theme.container-lowest;
                             HorizontalLayout {
                                 padding-left: 12px; padding-right: 12px; spacing: 8px;
                                 Text { text: h.ip; color: Theme.on-surface; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                                 Text { text: h.mac; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; vertical-alignment: center; }
                                 Text { text: h.state; color: Theme.primary; font-family: Theme.body; font-size: 11px; vertical-alignment: center; }
+                            }
+                            lht := TouchArea {
+                                clicked => {
+                                    GadgetsG.wol-mac = h.mac;
+                                    GadgetsG.ping-host = h.ip;
+                                    GadgetsG.wol-status = @tr("Selected ") + h.ip + " (" + h.mac + ")";
+                                }
                             }
                         }
                     }

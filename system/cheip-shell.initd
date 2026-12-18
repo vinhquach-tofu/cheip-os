@@ -43,6 +43,9 @@ start_pre() {
 		rm -f /var/lib/cheip/bootfix-rebooted
 	fi
 	if [ -n "$cheip_user" ] && [ "$cheip_user" != root ]; then
+		mkdir -p /run/cheip
+		chown "$cheip_user:$cheip_user" /run/cheip 2>/dev/null || chown "$cheip_user" /run/cheip 2>/dev/null || true
+		chmod 755 /run/cheip 2>/dev/null || true
 		# what the interface kept in /root goes to the user's home, once
 		/usr/libexec/cheip/cheip-user-migrate "$cheip_user" >/dev/null 2>&1
 		uid=$(id -u "$cheip_user")

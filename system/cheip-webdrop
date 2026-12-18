@@ -19,9 +19,10 @@ import time
 import urllib.parse
 
 PORT = int(os.environ.get("CHEIP_WEBDROP_PORT", "8080"))
-PC_STATS_PATH = "/run/cheip-pc-stats.json"
-PC_CMD_PATH = "/run/cheip-pc-cmd.json"
-CLIP_PATH = "/run/cheip-webdrop-clip.txt"
+RUN_DIR = "/run/cheip"
+PC_STATS_PATH = os.path.join(RUN_DIR, "pc-stats.json")
+PC_CMD_PATH = os.path.join(RUN_DIR, "pc-cmd.json")
+CLIP_PATH = os.path.join(RUN_DIR, "webdrop-clip.txt")
 
 
 def detect_user():
@@ -48,7 +49,17 @@ def detect_user():
 
 
 UID, GID, USER_HOME = detect_user()
-ALLOWED_DIRS = ["Downloads", "Pictures", "Documents", "Movies", "Music"]
+ALLOWED_DIRS = ["Downloads", "Pictures", "Documents", "Movies", "Music", "PC-Companion"]
+PC_COMPANION_DIR = "/usr/share/cheip/pc-companion"
+
+
+def ensure_run_dir():
+    try:
+        os.makedirs(RUN_DIR, exist_ok=True)
+        os.chown(RUN_DIR, UID, GID)
+        os.chmod(RUN_DIR, 0o755)
+    except OSError:
+        pass
 
 
 def safe_resolve(rel_path):
@@ -147,6 +158,7 @@ input[type=text],textarea{width:100%;background:var(--hi);color:var(--fg);border
     <button class="btn sec" onclick="ls('Documents')">Documents</button>
     <button class="btn sec" onclick="ls('Movies')">Movies</button>
     <button class="btn sec" onclick="ls('Music')">Music</button>
+    <a class="btn" href="/pc" style="text-decoration:none">PC 60 FPS Installers</a>
   </div>
   <div id="files" class="list"></div>
 </div>
@@ -165,11 +177,12 @@ async function upload(files){
   }
   ls('Downloads');
 }
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function ls(dir){
   const r=await fetch('/api/list?dir='+encodeURIComponent(dir));
   const d=await r.json();
   const box=document.getElementById('files');
-  box.innerHTML=(d.items||[]).map(x=>`<a href="/dl/${encodeURIComponent(dir)}/${encodeURIComponent(x.name)}" download><span>${x.name}</span><small>${x.size}</small></a>`).join('')||'<small>Empty folder</small>';
+  box.innerHTML=(d.items||[]).map(x=>`<a href="/dl/${encodeURIComponent(dir)}/${encodeURIComponent(x.name)}" download><span>${esc(x.name)}</span><small>${esc(x.size)}</small></a>`).join('')||'<small>Empty folder</small>';
 }
 async function loadClip(){const r=await fetch('/api/clip');document.getElementById('clip').value=await r.text();}
 async function sendClip(){await fetch('/api/clip',{method:'POST',body:document.getElementById('clip').value});st.textContent='Clipboard sent to tablet!';}
@@ -208,6 +221,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             return self._send(200, INDEX_HTML, "text/html; charset=utf-8")
+        if path in ("/pc", "/pc/"):
+            files = []
+            if os.path.isdir(PC_COMPANION_DIR):
+                for n in sorted(os.listdir(PC_COMPANION_DIR)):
+                    fp = os.path.join(PC_COMPANION_DIR, n)
+                    if os.path.isfile(fp):
+                        files.append((n, os.path.getsize(fp)))
+            links = "".join(
+                f'<a href="/pc/{urllib.parse.quote(n)}" download><span>{html.escape(n)}</span><small>{fmt_size(sz)}</small></a>'
+                for n, sz in files
+            ) or "<small>No installer scripts found.</small>"
+            page = (
+                "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                "<title>Cheip OS · PC 60 FPS Installers</title><style>body{background:#111318;color:#e2e2e9;font:15px system-ui,sans-serif;padding:20px;max-width:760px;margin:auto}"
+                ".card{background:#1d2024;border-radius:18px;padding:18px;margin:14px 0}a{display:flex;justify-content:space-between;background:#282a2f;color:#a8c7fa;padding:12px 14px;border-radius:12px;text-decoration:none;margin:8px 0}</style></head>"
+                f"<body><h2>SM-T295 · PC 60 FPS Display Installers</h2><div class=card>{links}</div>"
+                "<div class=card><a href='/'>Back to Web File Drop</a></div></body></html>"
+            )
+            return self._send(200, page, "text/html; charset=utf-8")
+        if path.startswith("/pc/"):
+            name = os.path.basename(urllib.parse.unquote(path[4:]))
+            fp = os.path.join(PC_COMPANION_DIR, name)
+            if not name or not os.path.isfile(fp):
+                return self._send(404, "Not found")
+            data = open(fp, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/stats":
             return self._send(200, json.dumps(read_tablet_stats()), "application/json")
         if path == "/api/pc-stats":
@@ -235,8 +280,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not full or not os.path.isdir(full):
                 return self._send(200, json.dumps({"items": []}), "application/json")
             items = []
+            def _mtime(n):
+                try:
+                    return os.path.getmtime(os.path.join(full, n))
+                except OSError:
+                    return 0
             try:
-                entries = sorted(os.listdir(full), key=lambda n: os.path.getmtime(os.path.join(full, n)), reverse=True)
+                entries = sorted(os.listdir(full), key=_mtime, reverse=True)
             except OSError:
                 entries = []
             for name in entries[:200]:
@@ -245,7 +295,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 fp = os.path.join(full, name)
                 if os.path.isfile(fp):
                     try:
-                        items.append({"name": html.escape(name), "size": fmt_size(os.path.getsize(fp))})
+                        items.append({"name": name, "size": fmt_size(os.path.getsize(fp))})
                     except OSError:
                         pass
             return self._send(200, json.dumps({"items": items}), "application/json")
@@ -256,10 +306,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(404, "Not found")
             try:
                 sz = os.path.getsize(full)
+                safe_disp = os.path.basename(full).replace('"', "'").replace("\r", "").replace("\n", "")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(sz))
-                self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(full)}"')
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_disp}"')
                 self.end_headers()
                 with open(full, "rb") as f:
                     while True:
@@ -276,14 +327,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        try:
+            length = max(0, int(self.headers.get("Content-Length", "0") or "0"))
+        except ValueError:
+            return self._send(400, "Invalid Content-Length")
         if path == "/api/upload":
             raw_name = (qs.get("name") or ["upload.bin"])[0]
             name = os.path.basename(raw_name.replace("\\", "/")).strip()
             if not name or name in (".", ".."):
                 name = f"upload_{int(time.time())}.bin"
             dst_dir = os.path.join(USER_HOME, "Downloads")
+            created_dir = not os.path.isdir(dst_dir)
             os.makedirs(dst_dir, exist_ok=True)
+            if created_dir:
+                try:
+                    os.chown(dst_dir, UID, GID)
+                except OSError:
+                    pass
             dst = os.path.join(dst_dir, name)
             try:
                 rem = length
@@ -333,5 +393,6 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == "__main__":
+    ensure_run_dir()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     srv.serve_forever()

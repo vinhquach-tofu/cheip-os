@@ -39,15 +39,20 @@ pub fn local_gtolte_sha() -> String {
     String::new()
 }
 
-/// Parse GitHub release JSON + optional `.sha256` file content into a GtolteUpdate summary
+/// Parse optional GitHub release JSON + `.sha256` file content into a GtolteUpdate summary
 pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> Result<GtolteUpdate, String> {
-    let v: serde_json::Value = serde_json::from_str(rel_json).map_err(|e| e.to_string())?;
-    let tag = v["tag_name"].as_str().unwrap_or("gtolte-dev").to_string();
-    let mut updated_at = v["published_at"].as_str().unwrap_or("").to_string();
-    if let Some(arr) = v["assets"].as_array() {
-        if let Some(a) = arr.iter().find(|a| a["name"].as_str() == Some("cheip-shell-aarch64-skia")) {
-            if let Some(u) = a["updated_at"].as_str() {
-                updated_at = u.to_string();
+    let mut tag = "gtolte-dev".to_string();
+    let mut updated_at = String::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(rel_json) {
+        if let Some(t) = v["tag_name"].as_str() {
+            tag = t.to_string();
+        }
+        updated_at = v["published_at"].as_str().unwrap_or("").to_string();
+        if let Some(arr) = v["assets"].as_array() {
+            if let Some(a) = arr.iter().find(|a| a["name"].as_str() == Some("cheip-shell-aarch64-skia")) {
+                if let Some(u) = a["updated_at"].as_str() {
+                    updated_at = u.to_string();
+                }
             }
         }
     }
@@ -55,10 +60,14 @@ pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> 
     if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("Invalid remote sha256".into());
     }
-    let date_short = updated_at.get(0..10).unwrap_or(&updated_at);
+    let date_short = updated_at.get(0..10).unwrap_or("");
     let short_sha = &sha256[..8];
     let available = local_sha.is_empty() || local_sha != sha256;
-    let notes = format!("SM-T295 gtolte-dev ({date_short} · {short_sha})");
+    let notes = if date_short.is_empty() {
+        format!("SM-T295 gtolte-dev ({short_sha})")
+    } else {
+        format!("SM-T295 gtolte-dev ({date_short} · {short_sha})")
+    };
     Ok(GtolteUpdate {
         tag,
         updated_at,
@@ -70,13 +79,6 @@ pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> 
 
 #[cfg(feature = "native")]
 pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
-    let rel = ureq::get(GTOLTE_RELEASE_API)
-        .set("User-Agent", "CheipOS-gtolte")
-        .timeout(std::time::Duration::from_secs(15))
-        .call()
-        .map_err(|e| e.to_string())?
-        .into_string()
-        .map_err(|e| e.to_string())?;
     let sha = ureq::get(GTOLTE_SHA_URL)
         .set("User-Agent", "CheipOS-gtolte")
         .timeout(std::time::Duration::from_secs(15))
@@ -84,6 +86,14 @@ pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
         .map_err(|e| e.to_string())?
         .into_string()
         .map_err(|e| e.to_string())?;
+    // Release metadata API is best-effort (avoids failing on unauthenticated API rate limits)
+    let rel = ureq::get(GTOLTE_RELEASE_API)
+        .set("User-Agent", "CheipOS-gtolte")
+        .timeout(std::time::Duration::from_secs(10))
+        .call()
+        .ok()
+        .and_then(|r| r.into_string().ok())
+        .unwrap_or_default();
     parse_gtolte_release(&rel, &sha, &local_gtolte_sha())
 }
 

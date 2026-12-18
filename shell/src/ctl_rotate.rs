@@ -291,6 +291,9 @@ fn tick() {
         if sh.get_rot_hint_shown() {
             sh.set_rot_hint_shown(false);
         }
+        if !sh.get_screen_off() && cur != 0 {
+            turn(&ui, 0);
+        }
         return;
     }
     if smart && !sh.get_touch_locked() && !sh.get_standby_active() {
@@ -330,6 +333,24 @@ pub fn apply_hint(ui: &AppWindow) {
 /// Degrees the interface is turned now (0, 90, 270)
 pub fn current() -> u32 {
     NOW.with(|n| n.get())
+}
+
+/// True when the accelerometer currently senses landscape orientation (even if auto-rotate is off)
+pub fn sensed_landscape() -> bool {
+    matches!(WANTED.load(Ordering::Relaxed), 90 | 270)
+}
+
+/// Lock orientation at the current angle (used by E-Reader mode so landscape readers stay landscape)
+pub fn lock_current(ui: &AppWindow) {
+    let cur = NOW.with(|n| n.get());
+    MANUAL.store(cur, Ordering::Relaxed);
+    ui.global::<Sys>().set_auto_rotate(false);
+    apply(ui, false);
+}
+
+/// Clear manual rotation lock (restores sensor-driven rotation when auto-rotate is re-enabled)
+pub fn clear_manual() {
+    MANUAL.store(u32::MAX, Ordering::Relaxed);
 }
 
 /// The rotate button: portrait to landscape and back, whatever the sensor says

@@ -51,10 +51,23 @@ pub fn hid_macro_code(id: &str) -> Option<(u8, u8)> {
     })
 }
 
-#[cfg(feature = "native")]
+const PC_STATS_PATH: &str = "/run/cheip/pc-stats.json";
+const PC_CMD_PATH: &str = "/run/cheip/pc-cmd.json";
+
+#[cfg(all(feature = "native", unix))]
+fn open_hid_nonblock(path: &str) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()
+}
+
+#[cfg(all(feature = "native", unix))]
 fn write_hid_kbd(modifier: u8, key: u8) -> bool {
     use std::io::Write;
-    let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("/dev/hidg0") else {
+    let Some(mut f) = open_hid_nonblock("/dev/hidg0") else {
         return false;
     };
     let press = [modifier, 0, key, 0, 0, 0, 0, 0];
@@ -67,24 +80,62 @@ fn write_hid_kbd(modifier: u8, key: u8) -> bool {
     true
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", unix)))]
 fn write_hid_kbd(_modifier: u8, _key: u8) -> bool {
     false
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", unix))]
 fn write_hid_mouse(buttons: u8, dx: i8, dy: i8, wheel: i8) -> bool {
     use std::io::Write;
-    let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("/dev/hidg1") else {
+    let Some(mut f) = open_hid_nonblock("/dev/hidg1") else {
         return false;
     };
     let rep = [buttons, dx as u8, dy as u8, wheel as u8];
     f.write_all(&rep).is_ok()
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", unix)))]
 fn write_hid_mouse(_buttons: u8, _dx: i8, _dy: i8, _wheel: i8) -> bool {
     false
+}
+
+/// Coalesced single-worker touchpad delta transmitter (prevents spawning 60 threads/sec
+/// or out-of-order HID packets during fast finger movement).
+fn queue_hid_mouse_move(dx: i32, dy: i32) {
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    static ACC_X: AtomicI32 = AtomicI32::new(0);
+    static ACC_Y: AtomicI32 = AtomicI32::new(0);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    ACC_X.fetch_add(dx, Ordering::Relaxed);
+    ACC_Y.fetch_add(dy, Ordering::Relaxed);
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::bg(|| loop {
+        let rx = ACC_X.swap(0, Ordering::Relaxed);
+        let ry = ACC_Y.swap(0, Ordering::Relaxed);
+        if rx == 0 && ry == 0 {
+            BUSY.store(false, Ordering::SeqCst);
+            if (ACC_X.load(Ordering::Relaxed) != 0 || ACC_Y.load(Ordering::Relaxed) != 0)
+                && !BUSY.swap(true, Ordering::SeqCst)
+            {
+                continue;
+            }
+            return;
+        }
+        let mut rem_x = rx;
+        let mut rem_y = ry;
+        while rem_x != 0 || rem_y != 0 {
+            let sx = rem_x.clamp(-120, 120) as i8;
+            let sy = rem_y.clamp(-120, 120) as i8;
+            rem_x -= sx as i32;
+            rem_y -= sy as i32;
+            if !write_hid_mouse(0, sx, sy, 0) {
+                break;
+            }
+        }
+    });
 }
 
 /// Parse `nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list` output
@@ -211,6 +262,14 @@ pub fn cpu_temp_c() -> Option<i32> {
     (max_mc > 0).then(|| max_mc / 1000)
 }
 
+fn mirror_url_from_ip(wip: &str) -> String {
+    if !wip.is_empty() {
+        format!("USB: http://172.16.42.1/mirror  ·  Wi-Fi: http://{wip}/mirror")
+    } else {
+        "USB: http://172.16.42.1/mirror  ·  Installers: /pc".into()
+    }
+}
+
 fn webdrop_url_from_ip(wip: &str) -> String {
     if !wip.is_empty() {
         format!("http://{wip}:8080  ·  USB: http://172.16.42.1:8080")
@@ -227,12 +286,14 @@ fn refresh_stats(ui: &AppWindow) {
     let w = ui.as_weak();
     let usb_hid = ui.global::<Sys>().get_usb_hid();
     let webdrop_on = ui.global::<Sys>().get_webdrop_on();
+    let mirror_on = ui.global::<Sys>().get_mirror_on();
     crate::bg(move || {
         let hid_ready = Path::new("/dev/hidg0").exists();
         let temp = cpu_temp_c().map(|c| format!("{c}°C"));
         let ip = local_wifi_ip();
         let wurl = if webdrop_on { webdrop_url_from_ip(&ip) } else { String::new() };
-        let pc = std::fs::read_to_string("/run/cheip-pc-stats.json")
+        let murl = if mirror_on { mirror_url_from_ip(&ip) } else { String::new() };
+        let pc = std::fs::read_to_string(PC_STATS_PATH)
             .ok()
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
             .map(|v| {
@@ -267,6 +328,9 @@ fn refresh_stats(ui: &AppWindow) {
             if ui.global::<Sys>().get_webdrop_on() {
                 ui.global::<Sys>().set_webdrop_url(wurl.into());
             }
+            if ui.global::<Sys>().get_mirror_on() {
+                ui.global::<Sys>().set_mirror_url(murl.into());
+            }
             if let Some((fresh, cpu, gpu, ram, fps, track)) = pc {
                 g.set_pc_online(fresh);
                 g.set_pc_cpu(cpu.into());
@@ -294,6 +358,24 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let sysg = ui.global::<Sys>();
         sysg.set_usb_hid(Path::new("/var/lib/cheip/usb-hid").exists());
         sysg.set_usb_tether(Path::new("/var/lib/cheip/usb-tether").exists());
+        let wd_alive = std::fs::read_to_string("/run/cheip-webdrop.pid")
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .map(|pid| Path::new(&format!("/proc/{pid}")).exists())
+            .unwrap_or(false);
+        if wd_alive {
+            sysg.set_webdrop_on(true);
+            sysg.set_webdrop_url(webdrop_url_from_ip(&local_wifi_ip()).into());
+        }
+        let mr_alive = std::fs::read_to_string("/run/cheip-mirror.pid")
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .map(|pid| Path::new(&format!("/proc/{pid}")).exists())
+            .unwrap_or(false);
+        if mr_alive {
+            sysg.set_mirror_on(true);
+            sysg.set_mirror_url(mirror_url_from_ip(&local_wifi_ip()).into());
+        }
     }
 
     let w = ui.as_weak();
@@ -341,17 +423,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     });
 
-    // USB Touchpad move / click / scroll
+    // USB Touchpad move / click / scroll (non-blocking coalesced single worker)
     g.on_hid_mouse_move(|dx, dy| {
-        let x = dx.clamp(-120, 120) as i8;
-        let y = dy.clamp(-120, 120) as i8;
-        std::thread::spawn(move || {
-            let _ = write_hid_mouse(0, x, y, 0);
-        });
+        queue_hid_mouse_move(dx, dy);
     });
     g.on_hid_mouse_click(|btn| {
         let b = (btn as u8) & 0x07;
-        std::thread::spawn(move || {
+        crate::bg(move || {
             if write_hid_mouse(b, 0, 0, 0) {
                 std::thread::sleep(std::time::Duration::from_millis(25));
                 let _ = write_hid_mouse(0, 0, 0, 0);
@@ -360,7 +438,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     });
     g.on_hid_mouse_scroll(|delta| {
         let s = delta.clamp(-10, 10) as i8;
-        std::thread::spawn(move || {
+        crate::bg(move || {
             let _ = write_hid_mouse(0, 0, 0, s);
         });
     });
@@ -397,6 +475,57 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     });
 
+    // Tab -> PC Live Screen Mirror & Remote Control toggle (0 MB RAM when stopped)
+    let w = ui.as_weak();
+    g.on_toggle_mirror(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        ui.global::<Sys>().set_mirror_on(on);
+        if on {
+            let cached_ip = ui.global::<GadgetsG>().get_tablet_ip().to_string();
+            ui.global::<Sys>().set_mirror_url(mirror_url_from_ip(&cached_ip).into());
+        } else {
+            ui.global::<Sys>().set_mirror_url("".into());
+        }
+        if !live {
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["mirror", if on { "on" } else { "off" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    if !ok && on {
+                        ui.global::<Sys>().set_mirror_on(false);
+                        toast(&ui, "Could not start Live Screen Mirror");
+                    } else {
+                        toast(&ui, if on { "Live Mirror ON: http://172.16.42.1/mirror" } else { "Live Mirror stopped (0 MB RAM)" });
+                    }
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    // PC -> Tab 60 FPS Display Receiver (Venus H.264 GStreamer / Moonlight)
+    let w = ui.as_weak();
+    g.on_launch_pc_display(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            toast(&ui, "60 FPS PC Display Receiver ready (UDP :5600)");
+            return;
+        }
+        std::thread::spawn(|| {
+            let ok = crate::system::helper(&["pc-display", "start"]);
+            toast_any(if ok {
+                "60 FPS Display Receiver listening on UDP :5600"
+            } else {
+                "Install gstreamer-tools or moonlight-qt for native receiver"
+            });
+        });
+    });
+
     // USB Wi-Fi Tethering toggle
     let w = ui.as_weak();
     g.on_toggle_tether(move |on| {
@@ -406,14 +535,20 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         if !live {
             return;
         }
+        let w2 = ui.as_weak();
         std::thread::spawn(move || {
             let ok = crate::system::helper(&["usb", "tether", if on { "on" } else { "off" }]);
-            toast_any(if !ok {
-                "USB tethering failed"
-            } else if on {
-                "USB Wi-Fi tethering active"
-            } else {
-                "USB Wi-Fi tethering off"
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    if !ok {
+                        ui.global::<Sys>().set_usb_tether(!on);
+                        toast(&ui, "USB tethering failed");
+                    } else if on {
+                        toast(&ui, "USB Wi-Fi tethering active");
+                    } else {
+                        toast(&ui, "USB Wi-Fi tethering off");
+                    }
+                }
             });
         });
     });
@@ -421,9 +556,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     // PC Media Remote: writes command for PC companion + sends HID key if active
     g.on_pc_media(|cmd| {
         let cmd_s = cmd.to_string();
-        std::thread::spawn(move || {
-            let payload = format!("{{\"cmd\":\"{cmd_s}\",\"ts\":{}}}", chrono::Utc::now().timestamp());
-            let _ = std::fs::write("/run/cheip-pc-cmd.json", payload);
+        crate::bg(move || {
+            let payload = serde_json::json!({
+                "cmd": cmd_s,
+                "ts": chrono::Utc::now().timestamp(),
+            })
+            .to_string();
+            let _ = std::fs::write(PC_CMD_PATH, payload);
             if let Some((m, k)) = hid_macro_code(&cmd_s) {
                 let _ = write_hid_kbd(m, k);
             }
@@ -518,7 +657,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     g.on_run_ping(move |host| {
         let Some(ui) = w.upgrade() else { return };
         let h = host.trim().to_string();
-        if h.is_empty() || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+        if h.is_empty() || h.starts_with('-') || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
             ui.global::<GadgetsG>().set_ping_result("Enter a valid hostname or IP address".into());
             return;
         }

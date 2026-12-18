@@ -142,15 +142,19 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
                         }
                     }
                     // Hold Volume Up/Down while screen is off: skip next/previous music track
+                    let vheld = if is_up { &VOLUP_HELD } else { &VOLDOWN_HELD };
                     if SCREEN_IS_OFF.load(SeqCst) && VOL_SKIP_ON.load(SeqCst) && !POWER_DOWN.load(SeqCst) {
-                        let vheld = if is_up { &VOLUP_HELD } else { &VOLDOWN_HELD };
                         if ev.value == 1 {
                             let id = (vheld.fetch_add(1, SeqCst) + 1) & 0x7fff_ffff;
                             vheld.store(id, SeqCst);
                             let on_key = on_key.clone();
                             std::thread::spawn(move || {
                                 std::thread::sleep(std::time::Duration::from_millis(450));
-                                if vheld.compare_exchange(id, id | 0x8000_0000, SeqCst, SeqCst).is_ok() {
+                                let still_down = if is_up { VOLUP_DOWN.load(SeqCst) } else { VOLDOWN_DOWN.load(SeqCst) };
+                                if still_down
+                                    && SCREEN_IS_OFF.load(SeqCst)
+                                    && vheld.compare_exchange(id, id | 0x8000_0000, SeqCst, SeqCst).is_ok()
+                                {
                                     on_key(if is_up { Key::MediaNext } else { Key::MediaPrev });
                                 }
                             });
@@ -166,6 +170,10 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
                             // Suppress kernel key-repeat while waiting for 450ms hold
                             continue;
                         }
+                    } else if ev.value == 0 {
+                        // Invalidate any pending hold if screen turned on before key release
+                        let v = vheld.load(SeqCst);
+                        vheld.store((v + 1) & 0x7fff_ffff, SeqCst);
                     }
                 }
                 // Solo la pressione (1) e la ripetizione (2), non il rilascio

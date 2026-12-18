@@ -1,0 +1,68 @@
+#!/bin/sh
+# Cheip OS (SM-T295) - Tablet-side 60 FPS Secondary Display Receiver
+# Prefers Moonlight (if installed & host given) or GStreamer with Qualcomm Venus
+# hardware H.264 decoding (v4l2h264dec, falling back cleanly to avdec_h264).
+set -eu
+
+PIDF=/run/cheip-pc-display.pid
+LOGF=/var/log/cheip-pc-display.log
+PORT="${CHEIP_DISPLAY_PORT:-5600}"
+
+stop_disp() {
+	if [ -s "$PIDF" ]; then
+		P=$(cat "$PIDF" 2>/dev/null || true)
+		[ -n "$P" ] && kill "$P" 2>/dev/null || true
+		rm -f "$PIDF"
+	fi
+	pkill -f "udpsrc port=${PORT}" 2>/dev/null || true
+}
+
+case "${1:-start}" in
+	start)
+		stop_disp
+		HOST="${2:-}"
+		if [ -n "$HOST" ] && command -v moonlight-qt >/dev/null 2>&1; then
+			setsid moonlight-qt stream "$HOST" Desktop --fps 60 --resolution 1280x800 --fullscreen >"$LOGF" 2>&1 &
+			echo $! > "$PIDF"
+			echo "moonlight"
+			exit 0
+		fi
+		if ! command -v gst-launch-1.0 >/dev/null 2>&1; then
+			echo "Install gstreamer-tools or moonlight-qt for native 60 FPS receiver" >&2
+			exit 1
+		fi
+		# Prefer Qualcomm Venus hardware H.264 decoder (v4l2h264dec) on SM-T295
+		DEC="avdec_h264"
+		if gst-inspect-1.0 v4l2h264dec >/dev/null 2>&1; then
+			DEC="v4l2h264dec"
+		fi
+		SINK="autovideosink sync=false"
+		if gst-inspect-1.0 waylandsink >/dev/null 2>&1; then
+			SINK="waylandsink fullscreen=true sync=false"
+		elif gst-inspect-1.0 kmssink >/dev/null 2>&1; then
+			SINK="kmssink sync=false"
+		fi
+		# shellcheck disable=SC2086
+		setsid gst-launch-1.0 -q \
+			udpsrc port="$PORT" caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" ! \
+			rtpjitterbuffer latency=15 ! rtph264depay ! h264parse ! $DEC ! videoconvert ! $SINK \
+			>"$LOGF" 2>&1 &
+		echo $! > "$PIDF"
+		echo "gst:$DEC"
+		;;
+	stop)
+		stop_disp
+		echo "stopped"
+		;;
+	status)
+		if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null; then
+			echo "running"
+		else
+			echo "stopped"
+		fi
+		;;
+	*)
+		echo "usage: gtolte-pc-display start [host]|stop|status" >&2
+		exit 2
+		;;
+esac

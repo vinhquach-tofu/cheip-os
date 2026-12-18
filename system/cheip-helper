@@ -712,11 +712,30 @@ CONF
 				;;
 			"tether off")
 				rm -f /var/lib/cheip/usb-tether
+				USB_IF=$(cat /sys/kernel/config/usb_gadget/cheip/functions/ncm.cheip/ifname 2>/dev/null || echo usb0)
+				WAN_IF=$(ip route 2>/dev/null | awk '/^default/ {for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+				[ -n "$WAN_IF" ] || WAN_IF=wlan0
 				echo 0 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
 				if command -v iptables >/dev/null 2>&1; then
-					iptables -t nat -F POSTROUTING 2>/dev/null || true
+					# Remove ONLY Cheip USB tether rules (preserve Waydroid NAT/FORWARD rules!)
+					iptables -t nat -D POSTROUTING -s 172.16.42.0/24 -o "$WAN_IF" -j MASQUERADE 2>/dev/null || true
+					iptables -t nat -D POSTROUTING -s 172.16.42.0/24 -o wlan0 -j MASQUERADE 2>/dev/null || true
+					iptables -D FORWARD -i "$USB_IF" -o "$WAN_IF" -j ACCEPT 2>/dev/null || true
+					iptables -D FORWARD -i "$WAN_IF" -o "$USB_IF" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
 				elif command -v nft >/dev/null 2>&1; then
 					nft delete table ip cheip_nat 2>/dev/null || true
+				fi
+				# Restore clean router-less DHCP config so PC does not route internet through disabled USB tether
+				if [ -n "$USB_IF" ]; then
+					pkill -f cheip-udhcpd.conf 2>/dev/null || true
+					cat > /run/cheip-udhcpd.conf <<CONF
+start 172.16.42.2
+end 172.16.42.20
+interface $USB_IF
+option subnet 255.255.255.0
+lease_file /run/cheip-udhcpd.leases
+CONF
+					udhcpd -f /run/cheip-udhcpd.conf >/dev/null 2>&1 &
 				fi
 				;;
 			*) echo "uso: usb files|hid|tether on|off" >&2; exit 2 ;;
@@ -967,6 +986,7 @@ PY
 				case "$p" in ''|*[!0-9]*) ;; *) [ "$p" -gt 1190400 ] && echo 1190400 > /var/lib/cheip/perf ;; esac ;;
 			*) echo "uso: overclock on|ok|off" >&2; exit 2 ;;
 		esac
+		rm -rf "$TMPD"
 		exec "$0" cpu-apply
 		;;
 	gpu-overclock)
@@ -989,6 +1009,7 @@ PY
 		[ "$2" -ge 300000 ] && [ "$2" -le 3000000 ] || { echo "perf: out of range" >&2; exit 2; }
 		mkdir -p /var/lib/cheip
 		echo "$2" > /var/lib/cheip/perf
+		rm -rf "$TMPD"
 		exec "$0" cpu-apply
 		;;
 	cpu-apply)
@@ -1265,6 +1286,7 @@ PY
 				[ "$(cat "$tp" 2>/dev/null || true)" = passive ] && echo "$_t" > "${tp%_type}_temp" 2>/dev/null || true
 			done
 		done
+		rm -rf "$TMPD"
 		exec "$0" cpu-apply
 		;;
 	charge-limit)
@@ -1430,15 +1452,19 @@ EOF
 					/home/*/Movies/*.mp4|/tmp/*.mp4) ;;
 					*) echo "bad output path" >&2; exit 2 ;;
 				esac
-				[ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null && exit 0
+				if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then
+					exit 0
+				fi
 				command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg missing" >&2; exit 1; }
-				mkdir -p "$(dirname "$OUT")"
+				ODIR=$(dirname "$OUT")
+				mkdir -p "$ODIR"
 				ENC="libx264 -preset ultrafast -crf 26"
 				if [ -e /dev/video7 ] && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_v4l2m2m; then
 					ENC="h264_v4l2m2m -b:v 3500k"
 				fi
+				printf '%s\n' "$OUT" > /run/cheip-rec.out
 				# shellcheck disable=SC2086
-				setsid sh -c "exec ffmpeg -y -loglevel error -f kmsgrab -framerate 24 -i - -vf 'hwdownload,format=bgr0,format=nv12' -c:v $ENC -movflags +faststart '$OUT'" >/var/log/cheip-rec.log 2>&1 &
+				setsid sh -c 'exec ffmpeg -y -loglevel error -f kmsgrab -framerate 24 -i - -vf "hwdownload,format=bgr0,format=nv12" -c:v '"$ENC"' -movflags +faststart "$1"' _ "$OUT" >/var/log/cheip-rec.log 2>&1 &
 				echo $! > "$PIDF"
 				;;
 			stop)
@@ -1448,6 +1474,14 @@ EOF
 					i=0; while [ -n "$P" ] && kill -0 "$P" 2>/dev/null && [ $i -lt 15 ]; do sleep 0.2; i=$((i+1)); done
 					[ -n "$P" ] && kill -9 "$P" 2>/dev/null || true
 					rm -f "$PIDF"
+				fi
+				if [ -s /run/cheip-rec.out ]; then
+					OUT=$(cat /run/cheip-rec.out 2>/dev/null || true)
+					rm -f /run/cheip-rec.out
+					if [ -n "$OUT" ] && [ -f "$OUT" ]; then
+						OWN=$(stat -c '%u:%g' "$(dirname "$OUT")" 2>/dev/null || true)
+						[ -n "$OWN" ] && chown "$OWN" "$OUT" 2>/dev/null || true
+					fi
 				fi
 				;;
 			status)
@@ -1490,6 +1524,59 @@ EOF
 			*) echo "uso: webdrop start|stop|status" >&2; exit 2 ;;
 		esac
 		;;
+	mirror)
+		# On-demand Live Screen Mirror & Remote Control + /pc installer hub (0 MB RAM when off)
+		PIDF=/run/cheip-mirror.pid
+		case "${2:-}" in
+			on|start)
+				if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null; then
+					echo running; exit 0
+				fi
+				modprobe uinput 2>/dev/null || true
+				if [ -x /usr/libexec/cheip/gtolte-mirror ]; then
+					setsid python3 /usr/libexec/cheip/gtolte-mirror >/var/log/cheip-mirror.log 2>&1 &
+					echo $! > "$PIDF"
+					echo started
+				else
+					echo "gtolte-mirror missing" >&2; exit 1
+				fi
+				;;
+			off|stop)
+				if [ -s "$PIDF" ]; then
+					kill "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null || true
+					rm -f "$PIDF"
+				fi
+				pkill -f "/usr/libexec/cheip/gtolte-mirror" 2>/dev/null || true
+				echo stopped
+				;;
+			status)
+				if [ -s "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null || true)" 2>/dev/null; then
+					echo running
+				else
+					echo stopped
+				fi
+				;;
+			*) echo "uso: mirror on|off|status" >&2; exit 2 ;;
+		esac
+		;;
+	pc-display)
+		# Tablet-side 60 FPS Secondary Display Receiver (Moonlight / GStreamer Venus H.264)
+		if [ ! -x /usr/libexec/cheip/gtolte-pc-display ]; then
+			echo "gtolte-pc-display missing" >&2; exit 1
+		fi
+		case "${2:-}" in
+			start)
+				HOST="${3:-}"
+				case "$HOST" in
+					*[!A-Za-z0-9.:-]*) echo "bad host" >&2; exit 2 ;;
+				esac
+				/usr/libexec/cheip/gtolte-pc-display start "$HOST"
+				;;
+			stop)   /usr/libexec/cheip/gtolte-pc-display stop ;;
+			status) /usr/libexec/cheip/gtolte-pc-display status ;;
+			*) echo "uso: pc-display start [host]|stop|status" >&2; exit 2 ;;
+		esac
+		;;
 	net)
 		# Legitimate Home Network Diagnostics (Channel Analyzer, LAN Discovery, Saved Wi-Fi Share)
 		case "${2:-}" in
@@ -1516,9 +1603,14 @@ EOF
 				ip neigh show dev "$IF" 2>/dev/null | awk '$4=="lladdr" && $6!="FAILED" {print $1 "|" $5 "|" $6}' | head -n 64
 				;;
 			wifi-pass)
-				SSID=$(nmcli -t -f ACTIVE,SSID dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
-				[ -n "$SSID" ] || { echo "Not connected"; exit 1; }
-				PSK=$(nmcli -s -g 802-11-wireless-security.psk connection show "$SSID" 2>/dev/null || true)
+				CON=$(nmcli -t -f TYPE,NAME con show --active 2>/dev/null | awk -F: '$1=="802-11-wireless"{sub(/^802-11-wireless:/,""); print; exit}')
+				if [ -z "$CON" ]; then
+					CON=$(nmcli -t -f ACTIVE,SSID dev wifi 2>/dev/null | awk -F: '$1=="yes"{sub(/^yes:/,""); print; exit}')
+				fi
+				[ -n "$CON" ] || { echo "Not connected"; exit 1; }
+				SSID=$(nmcli -g 802-11-wireless.ssid connection show "$CON" 2>/dev/null || printf '%s' "$CON")
+				[ -n "$SSID" ] || SSID="$CON"
+				PSK=$(nmcli -s -g 802-11-wireless-security.psk connection show "$CON" 2>/dev/null || true)
 				printf '%s|%s\n' "$SSID" "$PSK"
 				;;
 			*) echo "uso: net wifi-analyze|lan-scan|wifi-pass" >&2; exit 2 ;;

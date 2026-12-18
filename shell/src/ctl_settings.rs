@@ -635,7 +635,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 // no modem: the switch could only lie, so it is shown off with the reason
                 if st.modem_ok { sw("t:dati", "Mobile data", "Use data over the mobile network", t("dati")) } else { off("Mobile data", "Needs a modem driver") },
                 sw("t:airplane", "Airplane mode", "Turns off all radios", t("airplane")),
-                sw("t:adblock", "System ad blocker", "Zero-RAM /etc/hosts ad & tracker blocking", pb(st, "adblock", false)),
+                sw("t:adblock", "System ad blocker", "Zero-RAM /etc/hosts ad & tracker blocking", ui.global::<Sys>().get_adblock_on()),
                 off("Hotspot", "Needs mobile data and tethering support"),
                 h("SIM"),
                 val("", "Carrier", if carrier.is_empty() { "No SIM card found" } else { &carrier }),
@@ -681,6 +681,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             v.push(sw("usb:hid", "USB HID PC mode", "Macro Deck, Numpad & Touchpad over USB (no Windows driver)", ui.global::<Sys>().get_usb_hid()));
             v.push(sw("usb:tether", "USB Wi-Fi tethering", "Share tablet Wi-Fi to PC over USB cable", ui.global::<Sys>().get_usb_tether()));
             v.push(sw("x:webdrop", "Wi-Fi Web File Drop", "Send & receive files via browser on port 8080", ui.global::<Sys>().get_webdrop_on()));
+            v.push(sw("x:mirror", "Live Screen Mirror (Tab → PC)", "Stream & remote-control tablet in PC browser (/mirror & /pc)", ui.global::<Sys>().get_mirror_on()));
             ("Connected devices".into(), v)
         }
         "apps" => {
@@ -1753,6 +1754,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             ui.global::<crate::GadgetsG>().invoke_toggle_tether(on);
         } else if key == "x:webdrop" {
             ui.global::<crate::GadgetsG>().invoke_toggle_webdrop(on);
+        } else if key == "x:mirror" {
+            ui.global::<crate::GadgetsG>().invoke_toggle_mirror(on);
         } else if key == "style:dark" {
             ui.global::<Style>().invoke_set_theme(if on { 0 } else { 1 });
         } else if let Some(k) = key.strip_prefix("p:") {

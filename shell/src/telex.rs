@@ -16,6 +16,9 @@ pub struct TelexState {
     word: String,
     /// Last applied transform key (lowercase) to allow double-key undo (e.g. aa+a -> aa)
     last_undo: Option<(char, String)>,
+    /// True once double-key undo triggers in the current word (e.g. "class", "coffee"):
+    /// prevents Telex from re-triggering on subsequent letters until word reset.
+    escaped: bool,
 }
 
 /// Base vowel table: (plain, [none, sac, huyen, hoi, nga, nang])
@@ -153,11 +156,15 @@ impl TelexState {
     pub fn reset(&mut self) {
         self.word.clear();
         self.last_undo = None;
+        self.escaped = false;
     }
 
     pub fn backspace(&mut self) {
         self.word.pop();
         self.last_undo = None;
+        if self.word.is_empty() {
+            self.escaped = false;
+        }
     }
 
     /// Feed a single typed key string. Returns `Some(edit)` if Telex wants to
@@ -174,16 +181,25 @@ impl TelexState {
             self.reset();
             return None;
         }
+        if self.escaped {
+            self.word.push(ch);
+            if self.word.chars().count() > 24 {
+                self.reset();
+            }
+            return None;
+        }
         let lk = ch.to_lowercase().next().unwrap_or(ch);
 
         // Double-key undo: if user immediately presses the same Telex trigger again,
-        // revert the transform and append the literal character (e.g. "â" + 'a' -> "aa").
+        // revert the transform, append the literal character (e.g. "â" + 'a' -> "aa"),
+        // and escape the rest of this word so English words like "class" stay raw.
         if let Some((uk, prev_word)) = self.last_undo.take() {
             if uk == lk {
                 let mut restored = prev_word;
                 restored.push(ch);
                 let edit = diff_word(&self.word, &restored);
                 self.word = restored;
+                self.escaped = true;
                 return Some(edit);
             }
         }
@@ -265,11 +281,12 @@ impl TelexState {
                         chars[pos] = compose_vowel(base, tone, upper);
                         changed = true;
                     } else {
-                        // Same tone pressed again: undo tone and append literal key
+                        // Same tone pressed again: undo tone, append literal key, and escape word
                         chars.push(ch);
                         let next: String = chars.into_iter().collect();
                         let edit = diff_word(&self.word, &next);
                         self.word = next;
+                        self.escaped = true;
                         return Some(edit);
                     }
                 }
@@ -337,6 +354,11 @@ mod tests {
         assert_eq!(type_str("xin chaof"), "xin chào");
         assert_eq!(type_str("aws"), "ắ");
         assert_eq!(type_str("DD"), "Đ");
+        assert_eq!(type_str("cuar"), "của");
+        assert_eq!(type_str("nuowcs"), "nước");
+        assert_eq!(type_str("quoocs"), "quốc");
+        assert_eq!(type_str("gif"), "gì");
+        assert_eq!(type_str("giuwax"), "giữa");
     }
 
     #[test]
@@ -347,5 +369,7 @@ mod tests {
         assert_eq!(type_str("boook"), "book");
         assert_eq!(type_str("addd"), "add");
         assert_eq!(type_str("classs"), "class");
+        assert_eq!(type_str("cofffee"), "coffee");
+        assert_eq!(type_str("classs vietj"), "class việt");
     }
 }

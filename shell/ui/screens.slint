@@ -2138,8 +2138,8 @@ export component ControlsPanel inherits Rectangle {
     property <length> small-w: (root.cw - 2 * root.pad - 3 * root.gap) / 4;
     property <int> nbig: 2;
     // compact tiles: more room for notifications & extra tablet quick actions
-    property <length> th: root.short ? 38px : (root.dense ? 44px : 56px);
-    property <length> ty: root.short ? 76px : 88px;
+    property <length> th: root.short ? 38px : (root.dense ? 40px : 56px);
+    property <length> ty: root.short ? 74px : 86px;
     out property <length> lift: 0px;
     property <bool> open: Shell.controls-open;
     changed open => { if (!self.open) { Sys.qs-edit = false; root.e = 0; root.e0 = 0; } }
@@ -2209,23 +2209,43 @@ export component ControlsPanel inherits Rectangle {
     property <float> ee: root.land ? 1 : root.e;
     property <float> e0: root.e;
     property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4)) * (root.th + root.gap);
-    // Slider height is max(44px, track + 12px): keep generous vertical separation
-    // below the last tile row AND above the expand/collapse handle so sliding
-    // brightness never collides with the handle or triggers SwipeGestureHandler.
+    // Slider height is max(44px, track + 12px): keep strict non-overlapping bands
+    // below the tiles AND above the expand/collapse handle so horizontal brightness
+    // dragging stays locked at 60 FPS and never snags the handle or collapses QS.
     property <length> sl-h: max(44px, (root.short || root.dense ? 40px : 52px) + 12px);
-    property <length> sl-y: root.ty + root.full-h + 14px;
-    // where the notifications start: under one row, or under everything (+42px clearance for handle)
-    property <length> small-bottom: root.ty + root.th + 30px;
-    property <length> big-bottom: root.sl-y + root.sl-h + 44px;
+    property <length> sl-y: root.land ? (root.height - root.sl-h - 24px) : (root.ty + root.full-h + 14px);
+    // where the notifications start: under one row (+38px for handle), or under slider (+56px: 18px buffer + 36px handle)
+    property <length> small-bottom: root.ty + root.th + 38px;
+    property <length> big-bottom: root.sl-y + root.sl-h + 56px;
     property <length> list-y: root.small-bottom + (root.big-bottom - root.small-bottom) * root.ee;
 
-    qs := SwipeGestureHandler {
-        x: 0; y: 0; width: root.cw; height: root.land ? root.sl-y - 6px : max(0px, root.list-y - 26px);
-        handle-swipe-down: !root.land;
+    // Landscape: scrollable tile grid strictly above the anchored brightness slider
+    // so all 24 quick actions AND the brightness slider fit on any landscape height.
+    if root.land: Flickable {
+        x: 0; y: root.ty;
+        width: root.cw;
+        height: max(0px, root.sl-y - root.ty - 14px);
+        content-height: root.full-h + 4px;
+        for t[i] in Sys.toggles: Rectangle {
+            property <bool> big: i < root.nbig;
+            property <int> j: i - root.nbig;
+            x: self.big ? root.pad + mod(i, 2) * (root.big-w + root.gap) : root.pad + mod(self.j, 4) * (root.small-w + root.gap);
+            y: self.big ? floor(i / 2) * (root.th + root.gap) : ceil(root.nbig / 2) * (root.th + root.gap) + floor(self.j / 4) * (root.th + root.gap);
+            width: self.big ? root.big-w : root.small-w;
+            height: root.th;
+            QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? 1 : 0; dragging: false; clicked => { Sys.toggle(t.id); } }
+        }
+    }
+
+    // Portrait: two-stage Quick Settings swipe handler strictly ABOVE the brightness slider band
+    if !root.land: qs := SwipeGestureHandler {
+        x: 0; y: 0; width: root.cw;
+        height: root.e0 > 0.5 ? max(0px, root.sl-y - 10px) : max(0px, root.list-y - 38px);
+        handle-swipe-down: true;
         handle-swipe-up: true;
         moved => {
             root.qs-drag = true;
-            if (root.land || (root.e0 <= 0.5 && self.current-position.y < self.pressed-position.y)) {
+            if (root.e0 <= 0.5 && self.current-position.y < self.pressed-position.y) {
                 root.lift = max(0px, self.pressed-position.y - self.current-position.y);
             } else {
                 // Two-stage vertical gesture: when expanded (e0 == 1), swiping up ONLY collapses tiles (e: 1 -> 0)
@@ -2247,7 +2267,7 @@ export component ControlsPanel inherits Rectangle {
         // Rectangular clip (free HW scissor, zero offscreen saveLayer FBOs)
         Rectangle {
             x: 0; y: 0; width: parent.width;
-            height: root.land ? parent.height : max(0px, root.list-y - 30px);
+            height: max(0px, min(root.list-y - 40px, root.sl-y - 10px));
             clip: true;
 
             for t[i] in Sys.toggles: Rectangle {
@@ -2270,12 +2290,12 @@ export component ControlsPanel inherits Rectangle {
         }
     }
 
-    // Brightness slider sits strictly OUTSIDE SwipeGestureHandler with clear separation
-    // from the expand/collapse handle so horizontal sliding stays locked at 60 FPS
-    // and never accidentally collapses/closes Quick Settings.
-    if root.land || root.ee > 0.72: Slider {
+    // Brightness slider sits strictly OUTSIDE SwipeGestureHandler with 14px clearance
+    // below tiles AND 18px dead-space clearance above qshandle so horizontal sliding
+    // stays 60 FPS and never collides with the expand/collapse handle.
+    if root.land || root.ee > 0.94: Slider {
         x: root.pad;
-        y: root.land ? root.sl-y : root.ty + (root.sl-y - root.ty) * root.ee;
+        y: root.sl-y;
         width: root.cw - 2 * root.pad;
         track: root.short || root.dense ? 40px : 52px;
         icon: Icons.brightness;
@@ -2283,13 +2303,14 @@ export component ControlsPanel inherits Rectangle {
         changed(v) => { Sys.brightness = v; Sys.brightness-changed(v); }
     }
 
-    // Expand / collapse handle pill: strictly below brightness slider; supports tap AND smooth 1:1 two-stage vertical swipe
+    // Expand / collapse handle pill: strictly below brightness slider (+18px dead-space gap);
+    // supports tap AND smooth 1:1 two-stage vertical swipe (collapse tiles first, never dismiss shade when expanded)
     if !root.land: qshandle := Rectangle {
-        x: 0; y: root.list-y - 28px; width: root.cw; height: 28px;
+        x: 0; y: root.list-y - 36px; width: root.cw; height: 36px;
         property <bool> moved-y: false;
         property <length> start-y: 0px;
         Rectangle {
-            x: (parent.width - 48px) / 2; y: 12px; width: 48px; height: 4px; border-radius: 2px;
+            x: (parent.width - 52px) / 2; y: 16px; width: 52px; height: 4px; border-radius: 2px;
             background: Theme.on-surface-variant.with-alpha(0.5);
         }
         TouchArea {

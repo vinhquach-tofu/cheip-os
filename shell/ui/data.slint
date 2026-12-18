@@ -254,6 +254,8 @@ export global Sys {
     in-out property <bool> usb-tether: false;
     in-out property <bool> webdrop-on: false;
     in property <string> webdrop-url: "";
+    in-out property <bool> mirror-on: false;
+    in property <string> mirror-url: "";
     callback set-charge-limit(int);
     callback set-perf-profile(int);
     callback set-sleep-timer(int);
@@ -1386,6 +1388,8 @@ export global GadgetsG {
     callback hid-mouse-click(int);
     callback hid-mouse-scroll(int);
     callback toggle-webdrop(bool);
+    callback toggle-mirror(bool);
+    callback launch-pc-display();
     callback toggle-tether(bool);
     callback pc-media(string);
     callback open-monitor(string);

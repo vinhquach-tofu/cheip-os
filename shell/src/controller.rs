@@ -895,6 +895,7 @@ pub fn on_key(k: crate::keys::Key) {
             }
             if s.screen_off {
                 s.screen_off = false;
+                crate::keys::SCREEN_IS_OFF.store(false, std::sync::atomic::Ordering::SeqCst);
                 ui.global::<Shell>().set_screen_off(false);
                 crate::ctl_bright::screen_on();
                 if s.live { sys::set_screen(true); }
@@ -929,6 +930,7 @@ pub fn on_key(k: crate::keys::Key) {
             if quick && !target.is_empty() && s.call.is_none() {
                 LAST_POWER.with(|l| l.set(0));
                 s.screen_off = false;
+                crate::keys::SCREEN_IS_OFF.store(false, std::sync::atomic::Ordering::SeqCst);
                 crate::keys::touch_activity();
                 let g = ui.global::<Shell>();
                 g.set_screen_off(false);
@@ -961,9 +963,10 @@ pub fn on_key(k: crate::keys::Key) {
             }
             // If Touch Lock is active, short Power press unlocks touch instead of turning off screen
             if !s.screen_off && ui.global::<Shell>().get_touch_locked() {
-                drop(s);
                 ui.global::<Shell>().set_touch_locked(false);
                 crate::keys::TOUCH_LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+                push_toggles(&ui, &s);
+                drop(s);
                 crate::feedback::vibrate(25);
                 toast(&ui, "Touch unlocked");
                 return;
@@ -2089,7 +2092,7 @@ pub fn push_toggles(ui: &AppWindow, st: &State) {
         let pref = |k: &str| st.store.data.prefs.get(k).map(|v| v == "1").unwrap_or(false);
         let on = match t.id {
             "night" => pref("nightlight"),
-            "rot" => pref("autorotate"),
+            "rot" => sysg.get_auto_rotate(),
             "abright" => pref("autobright"),
             "detox" => ui.global::<crate::DetoxG>().get_active(),
             "rec" => crate::ctl_rec::is_recording(),
@@ -2685,8 +2688,10 @@ pub fn update_night(ui: &AppWindow) {
     let sun = crate::ctl_weather::current_latlon()
         .and_then(|(la, lo)| crate::night::sun_times(la, lo, now.ordinal(), now.offset().local_minus_utc() / 60));
     let on = crate::night::active(manual, &sched, mins, sun);
+    let bedtime_min = if BEDTIME_ACTIVE.with(|b| b.get()) { 0.09 } else { 0.0 };
     // a light warm veil: 0.08..0.35 was far too yellow even at the minimum
-    ui.global::<Sys>().set_night_alpha(if on { 0.025 + 0.125 * level.clamp(0.0, 1.0) } else { 0.0 });
+    let alpha = if on { (0.025 + 0.125 * level.clamp(0.0, 1.0)).max(bedtime_min) } else { bedtime_min };
+    ui.global::<Sys>().set_night_alpha(alpha);
 }
 
 pub fn push_all(ui: &AppWindow, st: &State) {
@@ -3062,7 +3067,7 @@ fn screen_timeout_tick(ui: &AppWindow) {
     if timed_out && sysg.get_standby_desk() {
         let plugged = sysg.get_charging() || crate::system::charger_online().unwrap_or(false);
         let sz = ui.window().size();
-        let land = ui.global::<Shell>().get_landscape() || sz.width > sz.height;
+        let land = ui.global::<Shell>().get_landscape() || sz.width > sz.height || crate::ctl_rotate::sensed_landscape();
         if plugged && land {
             enter_standby(ui, sysg.get_standby_photos());
             return;
@@ -3338,8 +3343,8 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                     }
                     for ch in ed.insert.chars() {
                         let mut buf = [0u8; 4];
-                        let s: SharedString = ch.encode_utf8(&mut buf).into();
-                        dispatch_one(s);
+                        let encoded: &str = ch.encode_utf8(&mut buf);
+                        dispatch_one(SharedString::from(encoded));
                     }
                     return;
                 }
@@ -5136,8 +5141,7 @@ pub fn toggle_ereader(ui: &AppWindow) {
             toggle_reading_mode(ui);
         }
         sysg.set_caffeine(true);
-        sysg.set_auto_rotate(false);
-        crate::ctl_rotate::apply(ui, false);
+        crate::ctl_rotate::lock_current(ui);
         toast(ui, "E-Reader ON · Grayscale + Caffeine + Vol keys scroll");
     } else {
         let (was_reading, was_caffeine, was_rot) = EREADER_PREV.with(|p| p.get());
@@ -5146,6 +5150,9 @@ pub fn toggle_ereader(ui: &AppWindow) {
         }
         sysg.set_caffeine(was_caffeine);
         sysg.set_auto_rotate(was_rot);
+        if was_rot {
+            crate::ctl_rotate::clear_manual();
+        }
         crate::ctl_rotate::apply(ui, was_rot);
         toast(ui, "E-Reader mode OFF");
     }

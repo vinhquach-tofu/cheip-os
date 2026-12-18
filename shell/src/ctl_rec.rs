@@ -107,7 +107,7 @@ fn start(ui: &AppWindow) {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_handle() {
                         if is_recording() {
-                            start_pipe_fallback(&ui, path_fb);
+                            start_pipe_fallback(&ui, path_fb, true);
                         }
                     }
                 });
@@ -117,7 +117,7 @@ fn start(ui: &AppWindow) {
 }
 
 #[cfg(feature = "native")]
-fn start_pipe_fallback(ui: &AppWindow, path: PathBuf) {
+fn start_pipe_fallback(ui: &AppWindow, path: PathBuf, allow_venus: bool) {
     let shot = match ui.window().take_snapshot() {
         Ok(b) => b,
         Err(_) => {
@@ -127,12 +127,16 @@ fn start_pipe_fallback(ui: &AppWindow, path: PathBuf) {
         }
     };
     let (w, h) = (shot.width(), shot.height());
-    // Ensure even dimensions for YUV420p H.264 / MPEG4 encoders
+    // Ensure even dimensions for H.264 encoders
     let ew = (w & !1).max(2);
     let eh = (h & !1).max(2);
     let size_arg = format!("{w}x{h}");
-    let crop_vf = format!("crop={ew}:{eh}:0:0,format=yuv420p");
-    let use_venus = std::path::Path::new("/dev/video7").exists();
+    let use_venus = allow_venus && std::path::Path::new("/dev/video7").exists();
+    let crop_vf = if use_venus {
+        format!("crop={ew}:{eh}:0:0,format=nv12")
+    } else {
+        format!("crop={ew}:{eh}:0:0,format=yuv420p")
+    };
     let mut cmd = std::process::Command::new("ffmpeg");
     cmd.args([
         "-y", "-loglevel", "error",
@@ -170,6 +174,7 @@ fn start_pipe_fallback(ui: &AppWindow, path: PathBuf) {
         let _ = stdin.flush();
     });
     PIPE.with(|p| *p.borrow_mut() = Some(PipeRec { child, tx }));
+    let retry_path = path.clone();
     let pt = slint::Timer::default();
     pt.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(83), move || {
         if !is_recording() {
@@ -180,11 +185,26 @@ fn start_pipe_fallback(ui: &AppWindow, path: PathBuf) {
         if let Ok(frame) = ui.window().take_snapshot() {
             if frame.width() == w && frame.height() == h {
                 let bytes = frame.as_bytes().to_vec();
-                PIPE.with(|p| {
+                let dead = PIPE.with(|p| {
                     if let Some(pr) = p.borrow().as_ref() {
-                        let _ = pr.tx.try_send(bytes);
+                        matches!(pr.tx.try_send(bytes), Err(std::sync::mpsc::TrySendError::Disconnected(_)))
+                    } else {
+                        false
                     }
                 });
+                if dead {
+                    if let Some(mut pr) = PIPE.with(|p| p.borrow_mut().take()) {
+                        drop(pr.tx);
+                        let _ = pr.child.wait();
+                    }
+                    PIPE_TIMER.with(|x| *x.borrow_mut() = None);
+                    if use_venus {
+                        // Venus encoder exited: transparently retry with software libx264
+                        start_pipe_fallback(&ui, retry_path.clone(), false);
+                    } else {
+                        stop(&ui);
+                    }
+                }
             }
         }
     });
@@ -199,30 +219,38 @@ pub fn stop(ui: &AppWindow) {
     PIPE_TIMER.with(|x| *x.borrow_mut() = None);
     sync_ui(ui);
 
+    let out_path = OUT_PATH.with(|p| p.borrow_mut().take());
     let live = shared().map(|s| s.borrow().live).unwrap_or(false);
     #[cfg(feature = "native")]
     {
+        fn finish_toast(p: Option<PathBuf>) {
+            let saved = p
+                .as_ref()
+                .and_then(|f| std::fs::metadata(f).ok())
+                .map(|m| m.len() > 0)
+                .unwrap_or(false);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
+                    crate::ctl_files::index(&ui, &st, true);
+                    toast(&ui, if saved { "Recording saved to Movies" } else { "Screen recording failed" });
+                }
+            });
+        }
         if let Some(mut pr) = PIPE.with(|p| p.borrow_mut().take()) {
             drop(pr.tx);
             std::thread::spawn(move || {
                 let _ = pr.child.wait();
-                let _ = slint::invoke_from_event_loop(|| {
-                    if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
-                        crate::ctl_files::index(&ui, &st, true);
-                    }
-                });
+                finish_toast(out_path);
             });
+            return;
         } else if live {
-            std::thread::spawn(|| {
+            std::thread::spawn(move || {
                 crate::system::helper(&["rec", "stop"]);
-                let _ = slint::invoke_from_event_loop(|| {
-                    if let (Some(ui), Some(st)) = (ui_handle(), shared()) {
-                        crate::ctl_files::index(&ui, &st, true);
-                    }
-                });
+                finish_toast(out_path);
             });
+            return;
         }
     }
-    let _ = live;
+    let _ = (live, out_path);
     toast(ui, "Recording saved to Movies");
 }

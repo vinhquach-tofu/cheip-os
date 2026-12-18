@@ -1900,6 +1900,12 @@ fn touch_hook(kind: i32, slot: i32, x: f32, y: f32) {
     if !(0..32).contains(&slot) {
         return;
     }
+    // Touch Lock: block all Wayland touch forwarding while watching videos
+    if crate::keys::TOUCH_LOCKED.load(Ordering::Relaxed) {
+        HOOK_OWNS.with(|h| h.set(false));
+        FINGERS.with(|f| f.set(0));
+        return;
+    }
     // 3-finger swipe-down screenshot gesture (works over any app when unlocked & screen on)
     if THREE_FINGER_SHOT_ON.load(Ordering::Relaxed)
         && !crate::keys::SCREEN_IS_OFF.load(Ordering::Relaxed)

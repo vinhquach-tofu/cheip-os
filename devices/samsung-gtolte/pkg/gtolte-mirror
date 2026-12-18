@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Cheip OS (SM-T295) Live Screen Mirror & Remote Control + PC Installer Hub.
+
+Runs strictly on-demand (0 MB RAM when stopped via `cheip-helper mirror off`):
+- http://172.16.42.1/mirror   -> Live MJPEG screen mirror + browser mouse/touch/keyboard -> /dev/uinput
+- http://172.16.42.1/pc       -> 1-click download hub for Install-Windows-60fps.bat & Install-Linux-60fps.sh
+Zero external Python packages required (pure Python 3 stdlib + Linux uinput ioctl).
+"""
+import fcntl
+import html
+import http.server
+import json
+import os
+import shutil
+import signal
+import socket
+import socketserver
+import struct
+import subprocess
+import threading
+import time
+import urllib.parse
+
+PC_COMPANION_DIR = "/usr/share/cheip/pc-companion"
+
+# Linux input/uinput constants (identical on aarch64 & x86_64)
+EV_SYN = 0x00
+EV_KEY = 0x01
+EV_ABS = 0x03
+SYN_REPORT = 0x00
+BTN_TOUCH = 0x14A
+ABS_X = 0x00
+ABS_Y = 0x01
+ABS_MAX_VAL = 4095
+
+UI_DEV_CREATE = 0x5501
+UI_DEV_DESTROY = 0x5502
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_SET_ABSBIT = 0x40045567
+UI_SET_PROPBIT = 0x4004556E
+INPUT_PROP_DIRECT = 0x01
+
+# Browser key / code -> Linux KEY_* mapping
+KEY_MAP = {
+    "Escape": 1, "1": 2, "2": 3, "3": 4, "4": 5, "5": 6, "6": 7, "7": 8, "8": 9, "9": 10, "0": 11,
+    "-": 12, "=": 13, "Backspace": 14, "Tab": 15,
+    "q": 16, "w": 17, "e": 18, "r": 19, "t": 20, "y": 21, "u": 22, "i": 23, "o": 24, "p": 25,
+    "[": 26, "]": 27, "Enter": 28,
+    "a": 30, "s": 31, "d": 32, "f": 33, "g": 34, "h": 35, "j": 36, "k": 37, "l": 38, ";": 39, "'": 40,
+    "`": 41, "\\": 43,
+    "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50, ",": 51, ".": 52, "/": 53,
+    " ": 57,
+    "ArrowUp": 103, "ArrowLeft": 105, "ArrowRight": 106, "ArrowDown": 108,
+    "PageUp": 104, "PageDown": 109, "Home": 102, "End": 107, "Delete": 111,
+    "HW_HOME": 172, "HW_BACK": 158, "HW_POWER": 116, "HW_VOLUP": 115, "HW_VOLDOWN": 114,
+}
+SHIFT_CHARS = {
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+    "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",", ">": ".", "?": "/", "~": "`",
+}
+KEY_LEFTSHIFT = 42
+
+
+class VirtualInput:
+    """Pure-Python /dev/uinput virtual touchscreen + keyboard."""
+
+    def __init__(self):
+        self.fd = None
+        self.lock = threading.Lock()
+        self.ready = False
+        self._init_uinput()
+
+    def _init_uinput(self):
+        path = "/dev/uinput"
+        if not os.path.exists(path):
+            subprocess.run(["modprobe", "uinput"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not os.path.exists(path):
+            return
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+            fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+            fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
+            fcntl.ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+            fcntl.ioctl(fd, UI_SET_KEYBIT, BTN_TOUCH)
+            fcntl.ioctl(fd, UI_SET_KEYBIT, KEY_LEFTSHIFT)
+            for code in set(KEY_MAP.values()):
+                fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+            fcntl.ioctl(fd, UI_SET_ABSBIT, ABS_X)
+            fcntl.ioctl(fd, UI_SET_ABSBIT, ABS_Y)
+
+            # struct uinput_user_dev: name[80], input_id(4xH), ff_effects_max(I), absmax/min/fuzz/flat[64]
+            absmax = [0] * 64
+            absmin = [0] * 64
+            absfuzz = [0] * 64
+            absflat = [0] * 64
+            absmax[ABS_X] = ABS_MAX_VAL
+            absmax[ABS_Y] = ABS_MAX_VAL
+            name = b"cheip-web-mirror".ljust(80, b"\x00")
+            uidev = struct.pack(
+                "<80sHHHHI64i64i64i64i",
+                name,
+                0x06,  # BUS_VIRTUAL
+                0x1234,
+                0x5678,
+                1,
+                0,
+                *absmax,
+                *absmin,
+                *absfuzz,
+                *absflat,
+            )
+            os.write(fd, uidev)
+            fcntl.ioctl(fd, UI_DEV_CREATE)
+            self.fd = fd
+            self.ready = True
+        except OSError:
+            self.fd = None
+            self.ready = False
+
+    def _emit(self, ev_type, code, value):
+        if self.fd is None:
+            return
+        now = time.time()
+        sec = int(now)
+        usec = int((now - sec) * 1_000_000)
+        os.write(self.fd, struct.pack("<qqHHi", sec, usec, ev_type, code, value))
+
+    def _syn(self):
+        self._emit(EV_SYN, SYN_REPORT, 0)
+
+    def touch(self, kind, nx, ny):
+        if not self.ready:
+            return False
+        x = max(0, min(ABS_MAX_VAL, int(float(nx) * ABS_MAX_VAL)))
+        y = max(0, min(ABS_MAX_VAL, int(float(ny) * ABS_MAX_VAL)))
+        with self.lock:
+            try:
+                if kind == "down":
+                    self._emit(EV_ABS, ABS_X, x)
+                    self._emit(EV_ABS, ABS_Y, y)
+                    self._emit(EV_KEY, BTN_TOUCH, 1)
+                    self._syn()
+                elif kind == "move":
+                    self._emit(EV_ABS, ABS_X, x)
+                    self._emit(EV_ABS, ABS_Y, y)
+                    self._syn()
+                elif kind == "up":
+                    self._emit(EV_KEY, BTN_TOUCH, 0)
+                    self._syn()
+                return True
+            except OSError:
+                return False
+
+    def press_key(self, key_name):
+        if not self.ready:
+            return False
+        shift = False
+        k = key_name
+        if k in SHIFT_CHARS:
+            shift = True
+            k = SHIFT_CHARS[k]
+        elif len(k) == 1 and k.isupper():
+            shift = True
+            k = k.lower()
+        code = KEY_MAP.get(k)
+        if code is None:
+            return False
+        with self.lock:
+            try:
+                if shift:
+                    self._emit(EV_KEY, KEY_LEFTSHIFT, 1)
+                    self._syn()
+                self._emit(EV_KEY, code, 1)
+                self._syn()
+                time.sleep(0.015)
+                self._emit(EV_KEY, code, 0)
+                self._syn()
+                if shift:
+                    self._emit(EV_KEY, KEY_LEFTSHIFT, 0)
+                    self._syn()
+                return True
+            except OSError:
+                return False
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+
+
+UINPUT = VirtualInput()
+
+
+MIRROR_HTML = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cheip OS · Live Screen Mirror & Remote Control</title>
+<style>
+:root{--bg:#0d1015;--card:#181c23;--hi:#242a34;--fg:#e5e7eb;--pri:#8ab4f8;--mut:#9ca3af}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;background:var(--card);padding:10px 14px;border-radius:16px;margin-bottom:12px;max-width:960px;width:100%}
+.btn{background:var(--hi);color:var(--fg);border:0;border-radius:999px;padding:7px 14px;font-weight:600;cursor:pointer;text-decoration:none}
+.btn:hover{filter:brightness(1.2)}.btn.pri{background:var(--pri);color:#062e6f}
+.stage{position:relative;background:#000;border-radius:18px;overflow:hidden;border:2px solid #2b323e;box-shadow:0 12px 40px #0008;max-height:82vh;touch-action:none;user-select:none}
+#screen{display:block;max-height:80vh;max-width:94vw;cursor:crosshair;pointer-events:none}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>SM-T295 Live Mirror</b>
+  <button class="btn" onclick="hw('HW_BACK')">Back</button>
+  <button class="btn pri" onclick="hw('HW_HOME')">Home</button>
+  <button class="btn" onclick="hw('HW_VOLDOWN')">Vol −</button>
+  <button class="btn" onclick="hw('HW_VOLUP')">Vol +</button>
+  <button class="btn" onclick="hw('HW_POWER')">Power</button>
+  <a class="btn" href="/pc">PC 60 FPS Installers</a>
+  <small id="st">Click/drag screen · Type on keyboard</small>
+</div>
+<div class="stage" id="stage">
+  <img id="screen" src="/stream.mjpg" alt="Live SM-T295 screen">
+</div>
+<script>
+const stage=document.getElementById('stage'), img=document.getElementById('screen'), st=document.getElementById('st');
+let down=false, lastSend=0;
+function norm(e){
+  const r=img.getBoundingClientRect();
+  return [Math.max(0,Math.min(1,(e.clientX-r.left)/Math.max(1,r.width))), Math.max(0,Math.min(1,(e.clientY-r.top)/Math.max(1,r.height)))];
+}
+function sendTouch(kind,e){
+  const [x,y]=norm(e);
+  fetch('/api/touch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,x,y})}).catch(()=>{});
+}
+stage.addEventListener('pointerdown',e=>{e.preventDefault();stage.setPointerCapture(e.pointerId);down=true;sendTouch('down',e);});
+stage.addEventListener('pointermove',e=>{
+  if(!down) return;
+  const now=performance.now();
+  if(now-lastSend<24) return;
+  lastSend=now;
+  sendTouch('move',e);
+});
+function endTouch(e){if(!down)return;down=false;sendTouch('up',e);}
+stage.addEventListener('pointerup',endTouch);
+stage.addEventListener('pointercancel',endTouch);
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.key==='Shift'||e.key==='CapsLock') return;
+  e.preventDefault();
+  hw(e.key);
+});
+function hw(k){
+  fetch('/api/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k})}).catch(()=>{});
+  st.textContent='Sent: '+k;
+}
+</script>
+</body>
+</html>
+"""
+
+
+def build_pc_html():
+    files = []
+    if os.path.isdir(PC_COMPANION_DIR):
+        for name in sorted(os.listdir(PC_COMPANION_DIR)):
+            fp = os.path.join(PC_COMPANION_DIR, name)
+            if os.path.isfile(fp):
+                files.append((name, os.path.getsize(fp)))
+    links = "".join(
+        f'<a class="dl" href="/pc/{urllib.parse.quote(n)}" download><b>{html.escape(n)}</b><span>{sz} B</span></a>'
+        for n, sz in files
+    ) or "<p>No installer scripts found in /usr/share/cheip/pc-companion.</p>"
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cheip OS · PC 60 FPS Companion Installers</title>
+<style>
+body{{margin:0;background:#111318;color:#e2e2e9;font:15px/1.5 system-ui,sans-serif;padding:24px;max-width:760px;margin:auto}}
+.card{{background:#1d2024;border-radius:20px;padding:18px;margin:14px 0}}
+a.dl{{display:flex;justify-content:space-between;background:#282a2f;color:#a8c7fa;padding:14px 16px;border-radius:14px;text-decoration:none;margin:8px 0}}
+a.dl:hover{{filter:brightness(1.15)}}
+a.btn{{display:inline-block;background:#a8c7fa;color:#062e6f;padding:10px 18px;border-radius:999px;font-weight:700;text-decoration:none}}
+code{{background:#282a2f;padding:2px 6px;border-radius:6px}}
+</style></head><body>
+<h1>Cheip OS (SM-T295) · PC Companion Hub</h1>
+<div class="card">
+  <h3>1-Click PC -> Tab A8 60 FPS Display Installers</h3>
+  <p>Download and run on your PC (also copied into tablet <code>~/PC-Companion/</code>):</p>
+  {links}
+</div>
+<div class="card">
+  <h3>Tab A8 -> PC Live Mirror & Remote Control</h3>
+  <p>View and control your SM-T295 directly in your browser (zero PC app needed):</p>
+  <a class="btn" href="/mirror">Open Live Mirror</a>
+</div>
+</body></html>"""
+
+
+def spawn_mjpeg_capture():
+    if not shutil.which("ffmpeg"):
+        return None
+    # Try DRM kmsgrab first (hardware zero-copy capture), fallback to fbdev if present
+    cmds = [
+        [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-f", "kmsgrab", "-framerate", "15", "-i", "-",
+            "-vf", "hwdownload,format=bgr0,scale=iw*0.75:-2",
+            "-f", "mpjpeg", "-q:v", "6", "-boundary_string", "frame", "-",
+        ],
+    ]
+    if os.path.exists("/dev/fb0"):
+        cmds.append([
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-f", "fbdev", "-framerate", "12", "-i", "/dev/fb0",
+            "-vf", "scale=iw*0.75:-2",
+            "-f", "mpjpeg", "-q:v", "6", "-boundary_string", "frame", "-",
+        ])
+    for cmd in cmds:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        time.sleep(0.35)
+        if proc.poll() is None:
+            return proc
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    return None
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype="text/plain; charset=utf-8"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path in ("/", "/mirror", "/mirror/"):
+            return self._send(200, MIRROR_HTML, "text/html; charset=utf-8")
+        if path in ("/pc", "/pc/"):
+            return self._send(200, build_pc_html(), "text/html; charset=utf-8")
+        if path.startswith("/pc/"):
+            name = os.path.basename(urllib.parse.unquote(path[4:]))
+            fp = os.path.join(PC_COMPANION_DIR, name)
+            if not name or not os.path.isfile(fp):
+                return self._send(404, "Not found")
+            data = open(fp, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/status":
+            return self._send(
+                200,
+                json.dumps({"uinput": UINPUT.ready, "hostname": socket.gethostname()}),
+                "application/json",
+            )
+        if path == "/stream.mjpg":
+            proc = spawn_mjpeg_capture()
+            if proc is None or proc.stdout is None:
+                return self._send(503, "ffmpeg kmsgrab/fbdev unavailable")
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                while True:
+                    chunk = proc.stdout.read(16384)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=1.5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+            return
+        return self._send(404, "Not found")
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        try:
+            length = max(0, min(8192, int(self.headers.get("Content-Length", "0") or "0")))
+        except ValueError:
+            return self._send(400, "Bad Content-Length")
+        raw = self.rfile.read(length)
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except Exception:
+            return self._send(400, "Invalid JSON")
+        if path == "/api/touch":
+            ok = UINPUT.touch(obj.get("kind", ""), obj.get("x", 0.5), obj.get("y", 0.5))
+            return self._send(200, json.dumps({"ok": ok}), "application/json")
+        if path == "/api/key":
+            ok = UINPUT.press_key(str(obj.get("key", "")))
+            return self._send(200, json.dumps({"ok": ok}), "application/json")
+        return self._send(404, "Not found")
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def main():
+    def _stop(*_args):
+        UINPUT.close()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+    ports = [int(os.environ.get("CHEIP_MIRROR_PORT", "80")), 8081]
+    srv = None
+    for port in ports:
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+            break
+        except OSError:
+            continue
+    if srv is None:
+        raise SystemExit("Could not bind mirror HTTP server on port 80 or 8081")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
