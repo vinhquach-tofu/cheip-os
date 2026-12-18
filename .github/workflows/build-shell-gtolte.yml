@@ -36,9 +36,47 @@ jobs:
 
       - name: Build cheip-shell (aarch64, device-skia, Cortex-A53)
         run: |
-          sh scripts/cross-shell.sh sysroot cheip-shell-aarch64-skia strip
-          ls -lh cheip-shell-aarch64-skia
-          sha256sum cheip-shell-aarch64-skia > cheip-shell-aarch64-skia.sha256
+          set -e
+          SYSROOT=$(readlink -f "$PWD/sysroot")
+          T=aarch64-alpine-linux-musl
+          for c in clang clang++; do
+            o=/tmp/cc-a64; [ "$c" = clang++ ] && o=/tmp/cxx-a64
+            cat > "$o" <<EOF
+          #!/bin/sh
+          for a do
+            shift
+            case "\$a" in
+              --target=*|-march=*|-mfpu=*|-mcpu=*|-I/usr/include|-I/usr/include/*) ;;
+              *) set -- "\$@" "\$a" ;;
+            esac
+          done
+          exec $c --target=$T --sysroot=$SYSROOT -mcpu=cortex-a53 -fuse-ld=lld -Wno-unused-command-line-argument "\$@"
+          EOF
+            chmod +x "$o"
+          done
+          # Smoke-test that host /usr/include/c++/13 is stripped and Alpine sysroot C++20 <stop_token> compiles cleanly
+          printf '#include <stop_token>\nint main(){return 0;}\n' | /tmp/cxx-a64 -std=c++20 -I/usr/include/c++/13 -I/usr/include/c++/13/$T -fsyntax-only -x c++ -
+          export CC_aarch64_unknown_linux_musl=/tmp/cc-a64
+          export CXX_aarch64_unknown_linux_musl=/tmp/cxx-a64
+          export AR_aarch64_unknown_linux_musl=llvm-ar
+          export CLANGCC=/tmp/cc-a64
+          export CLANGCXX=/tmp/cxx-a64
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/tmp/cc-a64
+          export RUSTFLAGS="-C target-feature=-crt-static -C target-cpu=cortex-a53"
+          export CARGO_PROFILE_RELEASE_STRIP=false
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+          export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig"
+          export SDKTARGETSYSROOT="$SYSROOT"
+          export BINDGEN_EXTRA_CLANG_ARGS="--target=$T --sysroot=$SYSROOT"
+          cd shell
+          cargo build --release --target aarch64-unknown-linux-musl --no-default-features --features device-skia --bin cheip-shell
+          B=target/aarch64-unknown-linux-musl/release/cheip-shell
+          cp "$B" ../cheip-shell-aarch64-skia
+          llvm-strip ../cheip-shell-aarch64-skia
+          file ../cheip-shell-aarch64-skia
+          ls -lh ../cheip-shell-aarch64-skia
+          cd .. && sha256sum cheip-shell-aarch64-skia > cheip-shell-aarch64-skia.sha256
 
       - uses: actions/upload-artifact@v4
         with:
