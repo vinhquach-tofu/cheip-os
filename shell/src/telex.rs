@@ -370,6 +370,6 @@ mod tests {
         assert_eq!(type_str("addd"), "add");
         assert_eq!(type_str("classs"), "class");
         assert_eq!(type_str("cofffee"), "coffee");
-        assert_eq!(type_str("classs vietj"), "class việt");
+        assert_eq!(type_str("classs vieetj"), "class việt");
     }
 }
