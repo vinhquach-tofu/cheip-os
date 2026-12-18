@@ -258,8 +258,22 @@ mod imp {
     /// iio-sensor-proxy is installed and a DSP that may carry sensors exists:
     /// at boot the proxy can show up well after the shell
     pub fn may_come() -> bool {
-        std::path::Path::new("/usr/libexec/iio-sensor-proxy").exists()
-            && ["/dev/fastrpc-sdsp", "/dev/fastrpc-adsp", "/dev/fastrpc-adsp-secure"].iter().any(|d| std::path::Path::new(d).exists())
+        if !std::path::Path::new("/usr/libexec/iio-sensor-proxy").exists() {
+            return false;
+        }
+        if ["/dev/fastrpc-sdsp", "/dev/fastrpc-adsp", "/dev/fastrpc-adsp-secure"].iter().any(|d| std::path::Path::new(d).exists()) {
+            return true;
+        }
+        std::fs::read_dir("/sys/bus/iio/devices")
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                std::fs::read_to_string(e.path().join("name"))
+                    .map(|n| n.contains("accel"))
+                    .unwrap_or(false)
+            })
     }
 
     /// "HasAccelerometer", "HasAmbientLight", "HasProximity": what the proxy

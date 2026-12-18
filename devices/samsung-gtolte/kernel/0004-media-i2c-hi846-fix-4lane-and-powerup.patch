@@ -1,6 +1,14 @@
 --- a/drivers/media/i2c/hi846.c
 +++ b/drivers/media/i2c/hi846.c
-@@ -1192,6 +1192,39 @@
+@@ -453,6 +453,7 @@
+ };
+ 
+ static const struct hi846_reg hi846_init_4lane[] = {
++	{HI846_REG_MODE_SELECT, 0x0000},
+ 	{0x2000, 0x987a},
+ 	{0x2002, 0x00ff},
+ 	{0x2004, 0x0047},
+@@ -1192,6 +1193,39 @@
  	return NULL;
  }
  
@@ -40,7 +48,18 @@
  static inline u8 hi846_get_link_freq_index(struct hi846 *hi846)
  {
  	return hi846->cur_mode->link_freq_index;
-@@ -1428,7 +1461,8 @@
+@@ -1354,8 +1388,9 @@
+ 	}
+ 
+ 	ret = pm_runtime_get_if_in_use(&client->dev);
+-	if (!ret || ret == -EAGAIN)
++	if (ret <= 0)
+ 		return 0;
++	ret = 0;
+ 
+ 	switch (ctrl->id) {
+ 	case V4L2_CID_ANALOGUE_GAIN:
+@@ -1428,7 +1463,8 @@
  		v4l2_ctrl_new_int_menu(ctrl_hdlr, &hi846_ctrl_ops,
  				       V4L2_CID_LINK_FREQ,
  				       ARRAY_SIZE(hi846_link_freqs) - 1,
@@ -50,7 +69,33 @@
  	if (hi846->link_freq)
  		hi846->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
  
-@@ -1640,14 +1674,14 @@
+@@ -1577,8 +1613,7 @@
+ 	if (!(val & BIT(2)))
+ 		dev_info(&client->dev, "visible pixel width and height is 0\n");
+ 
+-	ret = hi846_write_reg(hi846, HI846_REG_MODE_SELECT,
+-			      HI846_MODE_STREAMING);
++	hi846_write_reg_16(hi846, HI846_REG_MODE_SELECT, 0x0100, &ret);
+ 	if (ret) {
+ 		dev_err(&client->dev, "failed to start stream");
+ 		return ret;
+@@ -1595,8 +1630,13 @@
+ {
+ 	struct i2c_client *client = v4l2_get_subdevdata(&hi846->sd);
+ 
+-	if (hi846_write_reg(hi846, HI846_REG_MODE_SELECT, HI846_MODE_STANDBY))
+-		dev_err(&client->dev, "failed to stop stream");
++	{
++		int err = 0;
++
++		hi846_write_reg_16(hi846, HI846_REG_MODE_SELECT, 0x0000, &err);
++		if (err)
++			dev_err(&client->dev, "failed to stop stream");
++	}
+ 
+ 	hi846->streaming = 0;
+ }
+@@ -1640,14 +1680,14 @@
  	if (ret < 0)
  		goto err_reg;
  
@@ -68,7 +113,7 @@
  
  	return 0;
  
-@@ -1695,6 +1729,7 @@
+@@ -1695,6 +1735,7 @@
  	struct v4l2_mbus_framefmt *mf = &format->format;
  	struct i2c_client *client = v4l2_get_subdevdata(sd);
  	const struct hi846_datafmt *fmt = hi846_find_datafmt(mf->code);
@@ -76,7 +121,7 @@
  	u32 tgt_fps;
  	s32 vblank_def, h_blank;
  
-@@ -1704,23 +1739,17 @@
+@@ -1704,23 +1745,17 @@
  		fmt = &hi846_colour_fmts[0];
  	}
  
@@ -108,7 +153,7 @@
  	}
  
  	mutex_lock(&hi846->mutex);
-@@ -1731,11 +1760,7 @@
+@@ -1731,11 +1766,7 @@
  	}
  
  	hi846->fmt = fmt;
@@ -121,7 +166,7 @@
  	dev_dbg(&client->dev, "%s: found mode: %dx%d\n", __func__,
  		hi846->cur_mode->width, hi846->cur_mode->height);
  
-@@ -1818,9 +1843,11 @@
+@@ -1818,9 +1849,11 @@
  				 struct v4l2_subdev_state *sd_state,
  				 struct v4l2_subdev_frame_size_enum *fse)
  {
@@ -135,7 +180,7 @@
  		return -EINVAL;
  
  	if (fse->code != HI846_MEDIA_BUS_FORMAT) {
-@@ -1828,15 +1855,21 @@
+@@ -1828,15 +1861,21 @@
  		return -EINVAL;
  	}
  
@@ -166,7 +211,7 @@
  }
  
  static int hi846_get_selection(struct v4l2_subdev *sd,
-@@ -1885,6 +1918,7 @@
+@@ -1885,6 +1924,7 @@
  	mf->field       = V4L2_FIELD_NONE;
  	mf->width       = hi846->cur_mode->width;
  	mf->height      = hi846->cur_mode->height;
@@ -174,7 +219,7 @@
  	mutex_unlock(&hi846->mutex);
  
  	return 0;
-@@ -2012,7 +2046,7 @@
+@@ -2012,7 +2052,7 @@
  
  	v4l2_fwnode_endpoint_free(&bus_cfg);
  
@@ -183,7 +228,7 @@
  	if (IS_ERR(hi846->rst_gpio)) {
  		dev_err(dev, "failed to get reset gpio: %pe\n",
  			hi846->rst_gpio);
-@@ -2020,7 +2054,7 @@
+@@ -2020,7 +2060,7 @@
  	}
  
  	hi846->shutdown_gpio = devm_gpiod_get_optional(dev, "shutdown",
@@ -192,7 +237,7 @@
  	if (IS_ERR(hi846->shutdown_gpio)) {
  		dev_err(dev, "failed to get shutdown gpio: %pe\n",
  			hi846->shutdown_gpio);
-@@ -2085,7 +2119,7 @@
+@@ -2085,7 +2125,7 @@
  	if (ret)
  		goto err_power_off;
  

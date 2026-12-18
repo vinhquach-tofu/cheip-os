@@ -26,8 +26,6 @@ no() {
 
 [ ! -e /var/lib/cheip/no-sleep ] || no "switched off (/var/lib/cheip/no-sleep)"
 
-count=$(timeout 5 cat /sys/power/wakeup_count 2>/dev/null) || no "a wake-up event is being handled"
-
 # Screen on again since the shell asked
 for f in /sys/class/backlight/*/bl_power; do
 	[ ! -e "$f" ] || [ "$(cat "$f" 2>/dev/null)" != 0 ] || no "the screen is on"
@@ -56,12 +54,23 @@ done
 # Installing or updating
 ! pidof apk >/dev/null 2>&1 || no "packages are being installed"
 
+# Use race-free wakeup_count when no stale userspace timerfd (e.g. frozen Waydroid) blocks it;
+# if wakeup_count blocks >2s while screen is confirmed off, fall through directly to s2idle.
+count=$(timeout 2 cat /sys/power/wakeup_count 2>/dev/null || true)
+
+# Re-verify screen is still off right before suspend
+for f in /sys/class/backlight/*/bl_power; do
+	[ ! -e "$f" ] || [ "$(cat "$f" 2>/dev/null)" != 0 ] || no "the screen turned on"
+done
+
 echo 0 > "$RTC/wakealarm" 2>/dev/null || true
 if [ "$secs" -gt 0 ]; then
 	echo "+$secs" > "$RTC/wakealarm" 2>/dev/null || no "cannot set the wake-up alarm"
 fi
 
-echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm" 2>/dev/null || true; no "a wake-up event just came"; }
+if [ -n "$count" ]; then
+	echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm" 2>/dev/null || true; no "a wake-up event just came"; }
+fi
 rm -f /run/cheip-sleep-why
 before=$(cat "$RTC/since_epoch" 2>/dev/null || echo 0)
 note "sleeping (at most ${secs} s)"

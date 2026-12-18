@@ -20,5 +20,10 @@ if [ -f /etc/bluetooth/main.conf ]; then
 		printf '\n[Policy]\nAutoEnable=false\n' >> /etc/bluetooth/main.conf
 	fi
 fi
+# Remove libcamera SoftISP 640x480 cap for hi846 (4-lane SM-T295 rear camera uses 1280x720 and 1632x1224)
+if [ -f /usr/share/libcamera/ipa/softisp/hi846.yaml ] && grep -q 'max_output_width: 640' /usr/share/libcamera/ipa/softisp/hi846.yaml; then
+	sed -i '/^options:/,$d' /usr/share/libcamera/ipa/softisp/hi846.yaml
+	echo '...' >> /usr/share/libcamera/ipa/softisp/hi846.yaml
+fi
 sed -i "s/^tty1::/#tty1::/" /etc/inittab 2>/dev/null || true
 exit 0

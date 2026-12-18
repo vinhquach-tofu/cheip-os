@@ -82,12 +82,19 @@ if [ ! -f "$FW/wcnss.mdt" ] || [ ! -f "$FW/adsp.mdt" ] || [ ! -f "$FW/wlan/prima
 	udevadm trigger --action=add --subsystem-match=platform --subsystem-match=rpmsg 2>/dev/null || true
 fi
 
-# Initialize ALSA UCM speaker routing in the background once QDSP6 registers card0
+# Initialize ALSA UCM speaker + internal microphone routing in the background once QDSP6 registers card0
 if command -v alsaucm >/dev/null 2>&1; then
 	(
 		for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 			if grep -q "samsung-gtowifi" /proc/asound/cards 2>/dev/null; then
 				alsaucm -c samsung-gtowifi set _verb HiFi set _enadev Speaker >/dev/null 2>&1 || true
+				amixer -c samsunggtowifi cset name='MultiMedia2 Mixer TERT_MI2S_TX' 1 >/dev/null 2>&1 || true
+				amixer -c samsunggtowifi cset name='DEC1 MUX' 'ADC1' >/dev/null 2>&1 || true
+				amixer -c samsunggtowifi cset name='ADC1 Volume' 6 >/dev/null 2>&1 || true
+				amixer -c samsunggtowifi cset name='DEC1 Volume' 84 >/dev/null 2>&1 || true
+				if [ -x /usr/libexec/cheip/cheip-helper ] && ! grep -q "Bluetooth" /etc/asound.conf 2>/dev/null; then
+					/usr/libexec/cheip/cheip-helper audio-route phone >/dev/null 2>&1 || true
+				fi
 				break
 			fi
 			sleep 1
