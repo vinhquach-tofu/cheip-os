@@ -82,6 +82,24 @@ if [ ! -f "$FW/wcnss.mdt" ] || [ ! -f "$FW/adsp.mdt" ] || [ ! -f "$FW/wlan/prima
 	udevadm trigger --action=add --subsystem-match=platform --subsystem-match=rpmsg 2>/dev/null || true
 fi
 
+# Tune passive thermal trip points for comfortable tablet skin temperature
+# (mainline DT defaults are 75 C CPU / 70 C GPU, which lets the tablet get hot)
+for z in /sys/class/thermal/thermal_zone*; do
+	[ -d "$z" ] || continue
+	zt="$(cat "$z/type" 2>/dev/null || true)"
+	case "$zt" in
+		cpuss*|cpu*) target=58000 ;;
+		gpu*)        target=56000 ;;
+		*)           continue ;;
+	esac
+	for tp in "$z"/trip_point_*_type; do
+		[ -r "$tp" ] || continue
+		if [ "$(cat "$tp" 2>/dev/null || true)" = "passive" ]; then
+			echo "$target" > "${tp%_type}_temp" 2>/dev/null || true
+		fi
+	done
+done
+
 # Initialize ALSA UCM speaker + internal microphone routing in the background once QDSP6 registers card0
 if command -v alsaucm >/dev/null 2>&1; then
 	(
