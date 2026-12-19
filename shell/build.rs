@@ -26,16 +26,16 @@ fn main() {
         ("fr", "Français"),
         ("de", "Deutsch"),
         ("pt", "Português"),
-        ("ar", "العربية"),
+        ("ar", "Arabic"),
         ("ru", "Русский"),
         ("pl", "Polski"),
         ("nl", "Nederlands"),
         ("tr", "Türkçe"),
         ("hu", "Magyar"),
-        ("ja", "日本語"),
-        ("ko", "한국어"),
-        ("zh", "中文"),
-        ("th", "ไทย"),
+        ("ja", "Japanese (Nihongo)"),
+        ("ko", "Korean (Hangugeo)"),
+        ("zh", "Chinese (Zhongwen)"),
+        ("th", "Thai"),
     ];
     let mut dirs: Vec<_> = std::fs::read_dir("../translations").map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     dirs.sort();

@@ -1,6 +1,6 @@
 // Strutture e global riempiti dal codice Rust
 
-export struct PickEntry { name: string, path: string, dir: bool, glyph: string, detail: string, on: bool }
+export struct PickEntry { name: string, path: string, dir: bool, glyph: string, detail: string, on: bool, thumb: image, has-thumb: bool }
 export struct DetoxItem { id: string, name: string, glyph: string, on: bool }
 // an app in the battery use list
 export struct BatApp { name: string, glyph: string, share: float, detail: string }
@@ -249,6 +249,22 @@ export global Sys {
     in-out property <bool> standby-desk: true;
     in-out property <bool> standby-photos: false;
     in-out property <bool> smart-aod: true;
+    // AOD Studio: style (0 classic, 1 stacked bold, 2 minimal analog, 3 desk neon),
+    // accent color (0 white, 1 theme, 2 cyan, 3 amber, 4 emerald),
+    // mode (0 tap 10s, 1 always while charging, 2 always on)
+    in-out property <int> aod-style: 1;
+    in-out property <int> aod-color: 1;
+    in-out property <int> aod-mode: 1;
+    in-out property <bool> aod-media: true;
+    in-out property <bool> aod-weather: true;
+    in-out property <bool> aod-notifs: true;
+    // Samsung One UI-style Edge Quick Panel, Live Performance HUD, Extra Dim & Layout Bounds
+    in-out property <bool> edge-panel: true;
+    in-out property <bool> perf-hud: false;
+    in-out property <bool> extra-dim: false;
+    in-out property <bool> layout-bounds: false;
+    in property <int> cpu-temp: 0;
+    in property <int> live-fps: 60;
     in-out property <bool> bedtime-on: false;
     in-out property <bool> android-autohib: true;
     in-out property <bool> usb-hid: false;
@@ -326,6 +342,8 @@ export global Shell {
     // Smart Always-On Display (glances briefly on battery / continuous while charging)
     in-out property <bool> aod-visible: false;
     in-out property <int> aod-shift: 0;
+    in-out property <bool> edge-open: false;
+    callback edge-action(string);
     // Screen Torch fallback for tablets/phones without rear LED flash (0 = bright white, 1 = warm lamp, 2 = soft 60%)
     in-out property <bool> screen-torch: false;
     in-out property <int> screen-torch-mode: 0;
@@ -1160,6 +1178,7 @@ export global Style {
     callback set-icon-shape(int);
     callback set-icon-pack(int);
     callback refresh-photos();
+    callback pick-photo(int);
     callback set-home-photo(string);
     callback set-lock-photo(string);
     callback clear-custom-wall(int);
@@ -1337,6 +1356,7 @@ export global Pick {
     in-out property <bool> open: false;
     // choosing a folder (download) instead of files (upload)
     in property <bool> folder-mode: false;
+    in property <bool> images-only: false;
     in property <bool> multiple: false;
     in property <string> title: "";
     in property <string> where: "";

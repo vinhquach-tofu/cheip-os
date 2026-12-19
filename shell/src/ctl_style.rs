@@ -93,6 +93,32 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     setter!(on_set_icon_shape, icon_shape, false);
     setter!(on_set_icon_pack, icon_pack, true);
 
+    g.on_pick_photo({
+        let w = ui.as_weak();
+        let st = st.clone();
+        move |which| {
+            let Some(ui) = w.upgrade() else { return };
+            let title = if which == 0 { "Choose Home wallpaper" } else { "Choose Lock screen wallpaper" };
+            let w2 = ui.as_weak();
+            let st2 = st.clone();
+            crate::ctl_pick::ask_image(&ui, title, move |picked| {
+                let Some(path) = picked else { return };
+                let Some(ui) = w2.upgrade() else { return };
+                let mut s = st2.borrow_mut();
+                if which == 0 {
+                    s.store.data.prefs.insert("wall_home".into(), path);
+                    s.store.save();
+                    apply_from(&ui, &s);
+                    toast(&ui, "Home wallpaper updated");
+                } else {
+                    s.store.data.prefs.insert("wall_lock".into(), path);
+                    s.store.save();
+                    apply_from(&ui, &s);
+                    toast(&ui, "Lock screen wallpaper updated");
+                }
+            });
+        }
+    });
     g.on_refresh_photos({
         let w = ui.as_weak();
         move || {

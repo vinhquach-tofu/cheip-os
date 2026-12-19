@@ -17,7 +17,14 @@ thread_local! {
     static CHOSEN: RefCell<Vec<String>> = RefCell::new(Vec::new());
 }
 
-const ROOTS: [&str; 4] = ["Downloads", "Pictures", "Music", "Documents"];
+const ROOTS: [&str; 5] = ["Pictures", "Downloads", "DCIM", "Music", "Documents"];
+
+fn load_thumb(path: &Path) -> Option<slint::Image> {
+    let img = image::open(path).ok()?;
+    let rgb = img.thumbnail(160, 160).to_rgb8();
+    let buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(rgb.as_raw(), rgb.width(), rgb.height());
+    Some(slint::Image::from_rgb8(buf))
+}
 
 fn glyph(ui: &AppWindow, k: Kind) -> slint::SharedString {
     let i = ui.global::<Icons>();
@@ -35,6 +42,7 @@ fn show(ui: &AppWindow, dir: &Path) {
     let p = ui.global::<Pick>();
     let home = files::home();
     let folder_mode = p.get_folder_mode();
+    let images_only = p.get_images_only();
     let chosen = CHOSEN.with(|c| c.borrow().clone());
     let mut list: Vec<(bool, String, PathBuf, u64, i64)> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -47,20 +55,33 @@ fn show(ui: &AppWindow, dir: &Path) {
             if folder_mode && !md.is_dir() {
                 continue;
             }
+            if images_only && !md.is_dir() && files::kind_of(&name, false) != Kind::Image {
+                continue;
+            }
             let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
             list.push((md.is_dir(), name, e.path(), md.len(), modified));
         }
     }
     // folders first, then the newest files on top
     list.sort_by(|a, b| b.0.cmp(&a.0).then(if a.0 { a.1.to_lowercase().cmp(&b.1.to_lowercase()) } else { b.4.cmp(&a.4) }));
+    let mut thumbs_left: usize = if images_only { 48 } else { 0 };
     let entries: Vec<PickEntry> = list
         .into_iter()
-        .take(400)
+        .take(if images_only { 120 } else { 400 })
         .map(|(is_dir, name, path, size, modified)| {
             let path_s = path.to_string_lossy().to_string();
             let when = chrono::DateTime::from_timestamp(modified, 0)
                 .map(|d| d.with_timezone(&chrono::Local).format("%d %b %Y").to_string())
                 .unwrap_or_default();
+            let (thumb, has_thumb) = if !is_dir && thumbs_left > 0 {
+                thumbs_left -= 1;
+                match load_thumb(&path) {
+                    Some(im) => (im, true),
+                    None => (slint::Image::default(), false),
+                }
+            } else {
+                (slint::Image::default(), false)
+            };
             PickEntry {
                 glyph: glyph(ui, files::kind_of(&name, is_dir)),
                 detail: if is_dir { "Folder".into() } else { format!("{}, {when}", files::human_size(size)).into() },
@@ -68,6 +89,8 @@ fn show(ui: &AppWindow, dir: &Path) {
                 name: name.into(),
                 path: path_s.into(),
                 dir: is_dir,
+                thumb,
+                has_thumb,
             }
         })
         .collect();
@@ -94,21 +117,54 @@ pub fn ask(ui: &AppWindow, title: &str, folder: bool, multiple: bool, start: &st
             let path = home.join(r);
             let _ = std::fs::create_dir_all(&path);
             let k = match *r {
-                "Pictures" => Kind::Image,
+                "Pictures" | "DCIM" => Kind::Image,
                 "Music" => Kind::Audio,
                 "Documents" => Kind::Doc,
                 _ => Kind::Dir,
             };
-            PickEntry { name: (*r).into(), path: path.to_string_lossy().to_string().into(), dir: true, glyph: if *r == "Downloads" { ui.global::<Icons>().get_download() } else { glyph(ui, k) }, detail: "".into(), on: false }
+            PickEntry { name: (*r).into(), path: path.to_string_lossy().to_string().into(), dir: true, glyph: if *r == "Downloads" { ui.global::<Icons>().get_download() } else { glyph(ui, k) }, detail: "".into(), on: false, thumb: slint::Image::default(), has_thumb: false }
         })
         .collect();
     p.set_roots(ModelRc::from(Rc::new(VecModel::from(roots))));
     p.set_title(title.into());
     p.set_folder_mode(folder);
+    p.set_images_only(false);
     p.set_multiple(multiple);
     CHOSEN.with(|c| c.borrow_mut().clear());
     ASK.with(|a| *a.borrow_mut() = Some(Box::new(answer)));
     let dir = home.join(if ROOTS.contains(&start) { start } else { "Downloads" });
+    show(ui, &dir);
+    p.set_open(true);
+}
+
+/// Opens the visual photo gallery picker (thumbnails grid) for choosing a single image.
+pub fn ask_image(ui: &AppWindow, title: &str, answer: impl FnOnce(Option<String>) + 'static) {
+    if let Some(a) = ASK.with(|a| a.borrow_mut().take()) {
+        a(None);
+    }
+    let home = files::home();
+    let p = ui.global::<Pick>();
+    let roots: Vec<PickEntry> = ["Pictures", "Downloads", "DCIM", "Documents"]
+        .iter()
+        .map(|r| {
+            let path = home.join(r);
+            let _ = std::fs::create_dir_all(&path);
+            let k = match *r {
+                "Pictures" | "DCIM" => Kind::Image,
+                "Documents" => Kind::Doc,
+                _ => Kind::Dir,
+            };
+            PickEntry { name: (*r).into(), path: path.to_string_lossy().to_string().into(), dir: true, glyph: if *r == "Downloads" { ui.global::<Icons>().get_download() } else { glyph(ui, k) }, detail: "".into(), on: false, thumb: slint::Image::default(), has_thumb: false }
+        })
+        .collect();
+    p.set_roots(ModelRc::from(Rc::new(VecModel::from(roots))));
+    p.set_title(crate::i18n::tr(title).into());
+    p.set_folder_mode(false);
+    p.set_images_only(true);
+    p.set_multiple(false);
+    CHOSEN.with(|c| c.borrow_mut().clear());
+    ASK.with(|a| *a.borrow_mut() = Some(Box::new(move |res| answer(res.and_then(|mut v| v.pop())))));
+    let dir = home.join("Pictures");
     show(ui, &dir);
     p.set_open(true);
 }

@@ -236,7 +236,7 @@ pub fn parse_lan_hosts(raw: &str) -> Vec<LanHostRow> {
     out
 }
 
-fn local_wifi_ip() -> String {
+pub fn local_wifi_ip() -> String {
     #[cfg(feature = "native")]
     {
         if let Ok(out) = std::process::Command::new("ip").args(["-4", "-o", "addr", "show", "dev", "wlan0"]).output() {

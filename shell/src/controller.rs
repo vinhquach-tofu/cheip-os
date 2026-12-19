@@ -532,13 +532,17 @@ pub fn enter_aod(ui: &AppWindow, secs: u64) {
         sys::set_screen(true);
         sys_set_brightness(0.06);
     }
-    if !sysg.get_charging() {
+    let mode = sysg.get_aod_mode(); // 0 = tap 10s, 1 = always while charging, 2 = always on
+    let stay_on = mode == 2 || (mode == 1 && sysg.get_charging());
+    if !stay_on {
         let t = slint::Timer::default();
         t.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(secs.max(5)), || {
             let Some(ui) = ui_handle() else { return };
             let sh = ui.global::<Shell>();
             let sysg = ui.global::<Sys>();
-            if sh.get_screen_off() && !sysg.get_charging() {
+            let m = sysg.get_aod_mode();
+            let keep = m == 2 || (m == 1 && sysg.get_charging());
+            if sh.get_screen_off() && !keep {
                 sh.set_aod_visible(false);
                 let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
                 if live {
@@ -1427,6 +1431,7 @@ pub struct Hw {
     pub power: sys::PowerInfo,
     pub clocks: sys::ClockInfo,
     pub disk: (String, f32),
+    pub cpu_temp: i32,
 }
 
 static HW: std::sync::Mutex<Option<Hw>> = std::sync::Mutex::new(None);
@@ -1511,6 +1516,7 @@ fn read_hw(last_ticks: &mut Option<u64>, secs: f32, waydroid_tick: bool, prev: &
         power: sys::power_info(),
         clocks: sys::clock_info(),
         disk: disk_usage(),
+        cpu_temp: sys::cpu_temp_c(),
     }
 }
 
@@ -2128,6 +2134,7 @@ fn push_hw(ui: &AppWindow) {
     }
     s.set_mem_used(hw.mem.0);
     s.set_mem_total(hw.mem.1);
+    s.set_cpu_temp(hw.cpu_temp);
     crate::ctl_mem::pressure(hw.mem.0, hw.mem.1);
     #[cfg(feature = "native")]
     crate::ctl_wl::gpu_pressure();
@@ -3105,6 +3112,9 @@ fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
         "w_ram" => s.set_w_ram(v != 0),
         "w_bat" => s.set_w_bat(v != 0),
         "w_disk" => s.set_w_disk(v != 0),
+        "aod_style" => s.set_aod_style(v.clamp(0, 3)),
+        "aod_color" => s.set_aod_color(v.clamp(0, 4)),
+        "aod_mode" => s.set_aod_mode(v.clamp(0, 2)),
         "w_weather" => {
             s.set_w_weather(v != 0);
             WEATHER_ON.store(v != 0, std::sync::atomic::Ordering::Relaxed);
@@ -3924,6 +3934,61 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         drop(_s);
         clean_ram(&ui);
     }));
+    ui.global::<Shell>().on_edge_action({
+        let w = ui.as_weak();
+        move |act| {
+            let Some(ui) = w.upgrade() else { return };
+            let a = act.as_str();
+            if let Some(app) = a.strip_prefix("app:") {
+                if app == "terminal" {
+                    let cg = ui.global::<crate::CodeG>();
+                    cg.set_panel(2);
+                    cg.invoke_opened();
+                    ui.global::<Shell>().invoke_open_app("code".into(), 180.0, 180.0, 56.0);
+                } else {
+                    ui.global::<Shell>().invoke_open_app(app.into(), 180.0, 180.0, 56.0);
+                }
+                return;
+            }
+            match a {
+                "shot" => {
+                    let w2 = ui.as_weak();
+                    slint::Timer::single_shot(std::time::Duration::from_millis(180), move || {
+                        if let Some(ui) = w2.upgrade() {
+                            take_screenshot(&ui);
+                        }
+                    });
+                }
+                "rec" => crate::ctl_rec::toggle(&ui),
+                "rot" => {
+                    let on = !ui.global::<Sys>().get_auto_rotate();
+                    crate::ctl_rotate::set(&ui, on);
+                    toast(&ui, if on { "Auto-rotate ON" } else { "Orientation locked" });
+                }
+                "torch" => {
+                    let sh = ui.global::<Shell>();
+                    let on = !sh.get_screen_torch();
+                    sh.set_screen_torch(on);
+                    if !on {
+                        sh.invoke_close_screen_torch();
+                    }
+                }
+                "hud" => {
+                    let sysg = ui.global::<Sys>();
+                    let on = !sysg.get_perf_hud();
+                    sysg.set_perf_hud(on);
+                    remember("perf_hud", if on { "1" } else { "0" }.into());
+                    toast(&ui, if on { "Live Performance HUD ON" } else { "Live Performance HUD OFF" });
+                }
+                "boost" => clean_ram(&ui),
+                "aod" => {
+                    ui.global::<Settings>().invoke_open_page("aod".into());
+                    ui.global::<Shell>().invoke_open_app("settings".into(), 180.0, 120.0, 56.0);
+                }
+                _ => {}
+            }
+        }
+    });
     sysg.on_volume_changed(with!(ui, st, |ui, s, v| {
         drop(s);
         apply_volumes(&ui);
@@ -4117,6 +4182,16 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         // (the swipe took it when the finger went down)
         if ui.global::<Shell>().get_close_drag() <= 0.0 {
             capture_app(&ui);
+        }
+        // Always dismiss transient sheets so reopening Settings/Picker never shows a stale popup
+        let setg = ui.global::<Settings>();
+        setg.set_choice_open(false);
+        setg.set_name_open(false);
+        setg.set_lock_setup_open(false);
+        setg.set_lock_verify(false);
+        ui.global::<Shell>().set_edge_open(false);
+        if ui.global::<Pick>().get_open() {
+            ui.global::<Pick>().invoke_cancel();
         }
         ui.global::<Shell>().set_app_open(false);
         #[cfg(feature = "native")]
@@ -5023,6 +5098,17 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         sysg.set_standby_desk(pf("standby_desk").map(|v| v > 0.5).unwrap_or(true));
         sysg.set_standby_photos(pf("standby_photos").map(|v| v > 0.5).unwrap_or(false));
         sysg.set_smart_aod(pf("smart_aod").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_aod_media(pf("aod_media").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_aod_weather(pf("aod_weather").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_aod_notifs(pf("aod_notifs").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_edge_panel(pf("edge_panel").map(|v| v > 0.5).unwrap_or(true));
+        sysg.set_perf_hud(pf("perf_hud").map(|v| v > 0.5).unwrap_or(false));
+        sysg.set_extra_dim(pf("extra_dim").map(|v| v > 0.5).unwrap_or(false));
+        sysg.set_layout_bounds(pf("layout_bounds").map(|v| v > 0.5).unwrap_or(false));
+        if let Some(fs) = pf("font_scale") {
+            ui.global::<Style>().set_font_scale(fs.clamp(0.8, 1.4));
+        }
+        ui.global::<Style>().set_bold_text(pf("bold_text").map(|v| v > 0.5).unwrap_or(false));
         sysg.set_bedtime_on(pf("bedtime").map(|v| v > 0.5).unwrap_or(false));
         let ah = pf("android_autohib").map(|v| v > 0.5).unwrap_or(true);
         sysg.set_android_autohib(ah);

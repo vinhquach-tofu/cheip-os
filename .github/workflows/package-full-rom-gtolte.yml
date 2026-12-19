@@ -131,19 +131,29 @@ jobs:
 
           read_parts() {
             python3 - work/userdata.raw << 'PY'
-          import json, subprocess, sys
-          p = subprocess.run(['sfdisk', '-J', sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-          if p.returncode != 0 or not p.stdout.strip():
-              print('SINGLE')
-              sys.exit(0)
-          d = json.loads(p.stdout).get('partitiontable', {})
-          sec = int(d.get('sectorsize', 512))
-          parts = d.get('partitions', [])
-          if len(parts) >= 2:
-              p1, p2 = parts[0], parts[1]
-              print(f"GPT {p1['start']*sec} {p1['size']*sec} {p2['start']*sec} {p2['size']*sec}")
-          else:
-              print('SINGLE')
+          import pathlib, struct, sys
+          p = pathlib.Path(sys.argv[1])
+          with p.open('rb') as f:
+              f.seek(512)
+              hdr = f.read(92)
+              if len(hdr) >= 92 and hdr[:8] == b'EFI PART':
+                  part_lba = struct.unpack_from('<Q', hdr, 72)[0]
+                  num_parts = struct.unpack_from('<I', hdr, 80)[0]
+                  ent_sz = struct.unpack_from('<I', hdr, 84)[0]
+                  f.seek(part_lba * 512)
+                  raw = f.read(num_parts * ent_sz)
+                  parts = []
+                  for i in range(num_parts):
+                      e = raw[i*ent_sz:(i+1)*ent_sz]
+                      if len(e) < 56 or e[:16] == b'\x00' * 16:
+                          continue
+                      first_lba, last_lba = struct.unpack_from('<QQ', e, 32)
+                      if last_lba >= first_lba:
+                          parts.append((first_lba * 512, (last_lba - first_lba + 1) * 512))
+                  if len(parts) >= 2:
+                      print(f"GPT {parts[0][0]} {parts[0][1]} {parts[1][0]} {parts[1][1]}")
+                      sys.exit(0)
+          print('SINGLE')
           PY
           }
 

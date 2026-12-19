@@ -45,10 +45,50 @@ export component PickSheet inherits Rectangle {
                 TouchArea { clicked => { Pick.enter(r.path); } }
             }
         }
-        // the folder's content
-        list := Flickable {
+        // Visual photo gallery grid when picking wallpapers / images
+        if Pick.images-only: Flickable {
+            property <int> cols: root.land ? 5 : 3;
+            property <length> pad: 14px;
+            property <length> gap: 8px;
+            property <length> tile: (self.width - self.pad * 2 - self.gap * (self.cols - 1)) / self.cols;
+            y: 122px; height: sheet.panel-h - 122px - 80px;
+            content-height: ceil(Pick.entries.length / self.cols) * (self.tile + self.gap) + 16px;
+            for e[i] in Pick.entries: Rectangle {
+                x: parent.pad + mod(i, parent.cols) * (parent.tile + parent.gap);
+                y: floor(i / parent.cols) * (parent.tile + parent.gap);
+                width: parent.tile; height: parent.tile;
+                border-radius: 16px; clip: true;
+                background: e.dir ? Theme.primary-container : Theme.container-highest;
+                if !e.dir && e.has-thumb: Image {
+                    width: parent.width; height: parent.height;
+                    source: e.thumb; image-fit: cover;
+                }
+                if e.dir || !e.has-thumb: VerticalLayout {
+                    padding: 10px; alignment: center; spacing: 6px;
+                    Icon { d: e.glyph; size: 30px; tint: e.dir ? Theme.on-primary-container : Theme.on-surface-variant; }
+                    Text {
+                        text: e.name; color: e.dir ? Theme.on-primary-container : Theme.on-surface;
+                        font-family: Theme.body; font-size: 12px; font-weight: 600;
+                        horizontal-alignment: center; overflow: elide;
+                    }
+                }
+                if !e.dir && e.has-thumb: Rectangle {
+                    y: parent.height - 24px; width: parent.width; height: 24px;
+                    background: #00000078;
+                    Text {
+                        x: 6px; width: parent.width - 12px; height: 24px;
+                        text: e.name; color: #ffffff; font-family: Theme.body; font-size: 11px;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                }
+                if ga.pressed: Rectangle { background: #ffffff30; }
+                ga := TouchArea { clicked => { if (e.dir) { Pick.enter(e.path); } else { Pick.toggle(e.path); } } }
+            }
+        }
+        // Standard file list when picking documents/folders
+        if !Pick.images-only: list := Flickable {
             y: 122px; height: sheet.panel-h - 122px - 84px;
-            viewport-height: Pick.entries.length * 60px + 12px;
+            content-height: Pick.entries.length * 60px + 12px;
             for e[i] in Pick.entries: Rectangle {
                 property <bool> sel: e.on;
                 y: i * 60px; width: list.width; height: 60px;
@@ -70,7 +110,7 @@ export component PickSheet inherits Rectangle {
             }
         }
         if Pick.entries.length == 0: Text {
-            y: 150px; width: parent.width; text: Pick.folder-mode ? @tr("No folders in here") : @tr("Nothing in this folder");
+            y: 150px; width: parent.width; text: Pick.folder-mode ? @tr("No folders in here") : Pick.images-only ? @tr("No photos in this folder") : @tr("Nothing in this folder");
             color: Theme.on-surface-variant; font-family: Theme.body; font-size: 15px; horizontal-alignment: center;
         }
         // Cancel and the action
@@ -81,7 +121,7 @@ export component PickSheet inherits Rectangle {
                 Text { text: @tr("Cancel"); color: Theme.primary; font-family: Theme.body; font-size: 15px; font-weight: 600; }
                 cn := TouchArea { clicked => { Pick.cancel(); } }
             }
-            Rectangle {
+            if !Pick.images-only: Rectangle {
                 property <bool> ready: Pick.folder-mode || Pick.chosen > 0;
                 width: Pick.folder-mode ? 160px : 130px; border-radius: 24px;
                 background: !self.ready ? Theme.container-highest : ok.pressed ? Theme.primary.darker(0.15) : Theme.primary;

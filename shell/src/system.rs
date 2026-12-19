@@ -1085,6 +1085,28 @@ pub fn has_cell() -> bool {
     !class_dirs("wwan").is_empty()
 }
 
+/// Live SoC / CPU temperature in whole °C from Linux thermal_zone sysfs (0 if unavailable).
+pub fn cpu_temp_c() -> i32 {
+    let mut best = 0i32;
+    for z in class_dirs("thermal") {
+        let name = z.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if !name.starts_with("thermal_zone") {
+            continue;
+        }
+        let kind = read_trim(z.join("type")).unwrap_or_default().to_lowercase();
+        let Some(raw) = read_trim(z.join("temp")).and_then(|s| s.parse::<i32>().ok()) else { continue };
+        let c = if raw > 1000 { raw / 1000 } else { raw };
+        if !(10..=115).contains(&c) {
+            continue;
+        }
+        if kind.contains("cpu") || kind.contains("tsens") || kind.contains("soc") {
+            return c;
+        }
+        best = best.max(c);
+    }
+    best
+}
+
 /// One line with what the phone is really doing: cores, clock, load, power and network devices
 pub fn diag_line(shell_cpu: Option<f32>) -> String {
     let online = read_trim("/sys/devices/system/cpu/online").unwrap_or_else(|| "?".into());

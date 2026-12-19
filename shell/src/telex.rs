@@ -486,9 +486,9 @@ pub const KBD_LANGS: &[KbdLangSpec] = &[
         row2: &["ф", "ы", "в", "а", "п", "р", "о", "л", "д", "ж", "э"],
         row3: &["я", "ч", "с", "м", "и", "т", "ь", "б", "ю"],
     },
-    KbdLangSpec { code: "ja", name: "日本語 (Romaji)", sub: "Romaji → ひらがな", short: "JA", row1: QWERTY_1, row2: QWERTY_2, row3: QWERTY_3 },
+    KbdLangSpec { code: "ja", name: "Japanese (Romaji)", sub: "Romaji -> Hiragana", short: "JA", row1: QWERTY_1, row2: QWERTY_2, row3: QWERTY_3 },
     KbdLangSpec {
-        code: "ko", name: "한국어 (2-Beolsik)", sub: "한글 조합", short: "KO",
+        code: "ko", name: "Korean (2-Beolsik)", sub: "Hangul composer", short: "KO",
         row1: &["ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅛ", "ㅕ", "ㅑ", "ㅐ", "ㅔ"],
         row2: &["ㅁ", "ㄴ", "ㅇ", "ㄹ", "ㅎ", "ㅗ", "ㅓ", "ㅏ", "ㅣ"],
         row3: &["ㅋ", "ㅌ", "ㅊ", "ㅍ", "ㅠ", "ㅜ", "ㅡ"],

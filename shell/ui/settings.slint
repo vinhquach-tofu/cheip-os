@@ -319,8 +319,9 @@ export component SettingsApp inherits Rectangle {
                     MainRow { last: true; icon: Icons.storage; hue: 1; label: @tr("Storage"); detail: Settings.storage-used + @tr(" used of ") + Settings.storage-total; clicked => { Settings.open-page("storage"); } }
                     Rectangle { height: 14px; }
                     MainRow { first: true; icon: Sys.ringer == 0 ? Icons.speaker-f : (Sys.ringer == 1 ? Icons.vibrate-f : Icons.bell-off-f); hue: 2; label: @tr("Sound & vibration"); detail: (Sys.ringer == 0 ? @tr("Ring") : (Sys.ringer == 1 ? @tr("Vibrate") : @tr("Silent"))) + @tr(" · Volume ") + round(Sys.volume * 100) + "%"; clicked => { Settings.open-page("sound"); } }
-                    MainRow { icon: Icons.brightness; hue: 2; label: @tr("Display & touch"); detail: @tr("Brightness, navigation, screen timeout"); clicked => { Settings.open-page("display"); } }
-                    MainRow { icon: Icons.palette-f; hue: 2; label: @tr("Wallpaper & home"); detail: @tr("Style, app names, widget, icons"); clicked => { Settings.open-page("style"); } }
+                    MainRow { icon: Icons.brightness; hue: 2; label: @tr("Display & touch"); detail: @tr("Brightness, Edge Panel, timeout, FPS"); clicked => { Settings.open-page("display"); } }
+                    MainRow { icon: Icons.clock-f; hue: 2; label: @tr("Always-On Display"); detail: Sys.smart-aod ? (Sys.aod-mode == 0 ? @tr("On · Tap to show") : Sys.aod-mode == 1 ? @tr("On · While charging") : @tr("On · Always on")) : @tr("Off"); clicked => { Settings.open-page("aod"); } }
+                    MainRow { icon: Icons.palette-f; hue: 2; label: @tr("Wallpaper & home"); detail: @tr("Gallery wallpaper, style, icons"); clicked => { Settings.open-page("style"); } }
                     MainRow { last: true; icon: Icons.a11y; hue: 2; label: @tr("Accessibility"); detail: @tr("Remove animations"); clicked => { Settings.open-page("a11y"); } }
                     Rectangle { height: 14px; }
                     MainRow { first: true; icon: Icons.lock-f; hue: 0; label: @tr("Security & lock screen"); detail: @tr("PIN, pattern, lock screen shortcuts"); clicked => { Settings.open-page("security"); } }
@@ -558,7 +559,7 @@ export component SettingsApp inherits Rectangle {
             detail: @tr("Shows a 3s rotate corner button when Auto-rotate is off");
             on: Sys.smart-rotate; toggled(v) => { Settings.row-toggled("p:smart_rotate", v); }
         }
-        Header { text: @tr("   Double-tap & Pocket Mode"); }
+        Header { text: @tr("   Double-tap & Quick Features"); }
         SwitchItem {
             first: true; label: @tr("Double-tap to turn off screen");
             detail: @tr("Tap twice on the status bar, empty home, or lock screen");
@@ -570,31 +571,16 @@ export component SettingsApp inherits Rectangle {
             on: Sys.double-tap-wake; toggled(v) => { Settings.row-toggled("p:dt_wake", v); }
         }
         SwitchItem {
-            label: @tr("Smart Always-On Display (AOD)");
-            detail: @tr("Dim clock & alerts on tap/lock (15s on battery, stays on while charging)");
-            on: Sys.smart-aod; toggled(v) => { Settings.row-toggled("p:smart_aod", v); }
+            label: @tr("Edge Quick Panel");
+            detail: @tr("Subtle side handle for instant app switching & tools");
+            on: Sys.edge-panel; toggled(v) => { Settings.row-toggled("p:edge_panel", v); }
         }
         SwitchItem {
-            last: true; label: @tr("Smart pocket mode");
-            detail: @tr("Uses proximity sensor to pause AOD & block accidental wake");
-            on: Sys.pocket-mode; toggled(v) => { Settings.row-toggled("p:pocket_mode", v); }
+            last: true; label: @tr("Live Performance HUD");
+            detail: @tr("Show floating FPS, CPU temperature, RAM & battery overlay");
+            on: Sys.perf-hud; toggled(v) => { Settings.row-toggled("p:perf_hud", v); }
         }
-        Header { text: @tr("   StandBy & Bedtime"); }
-        SwitchItem {
-            first: true; label: @tr("StandBy desk clock");
-            detail: @tr("Large clock, weather & media when charging in landscape");
-            on: Sys.standby-desk; toggled(v) => { Settings.row-toggled("p:standby_desk", v); }
-        }
-        SwitchItem {
-            label: @tr("Digital photo frame in StandBy");
-            detail: @tr("Cycle photos from ~/Pictures during StandBy");
-            on: Sys.standby-photos; toggled(v) => { Settings.row-toggled("p:standby_photos", v); }
-        }
-        SwitchItem {
-            last: true; label: @tr("Bedtime routine (23:00–07:00)");
-            detail: @tr("Auto Night Light, gentle dim & Cool profile at night");
-            on: Sys.bedtime-on; toggled(v) => { Settings.row-toggled("p:bedtime", v); }
-        }
+        MainRow { first: true; last: true; icon: Icons.clock-f; hue: 2; label: @tr("Always-On Display & StandBy"); detail: @tr("Clock styles, accent colors, media controls & pocket mode"); clicked => { Settings.open-page("aod"); } }
         Header { text: @tr("   Night Light"); }
         SwitchItem { first: true; label: @tr("Night Light"); detail: @tr("Tints the screen amber, easier on the eyes"); on: Sys.night-alpha > 0.001; toggled(v) => { Settings.row-toggled("p:nightlight", v); } }
         MainRow { last: true; icon: Icons.nightlight-f; hue: 1; label: @tr("Night Light settings"); detail: @tr("Intensity and schedule"); clicked => { Settings.row-clicked("nav:nightlight"); } }
@@ -621,6 +607,134 @@ export component SettingsApp inherits Rectangle {
             first: i == 0; last: i == Settings.fps-choices.length - 1;
             label: r; on: Settings.fps-cur == i;
             clicked => { Settings.row-clicked("fps:" + i); }
+        }
+    }
+
+    // Dedicated top-level Always-On Display (AOD Studio) & StandBy page
+    if Settings.page == "aod": Page {
+        x: root.pane-x; width: root.pane-w;
+        title: @tr("Always-On Display");
+        back => { Settings.back(); }
+        // Live Mini-AOD Preview card
+        aod-prev := Rectangle {
+            property <color> ac: Sys.aod-color == 0 ? #eef2f7
+                : Sys.aod-color == 1 ? Theme.primary
+                : Sys.aod-color == 2 ? #38bdf8
+                : Sys.aod-color == 3 ? #fbbf24
+                : #34d399;
+            height: 176px; border-radius: 26px; background: #000000;
+            border-width: 1px; border-color: Theme.outline-variant;
+            VerticalLayout {
+                x: 16px; y: 12px; width: parent.width - 32px; height: parent.height - 24px;
+                alignment: center; spacing: 4px;
+                if Sys.aod-style == 0: Text {
+                    width: 100%; text: Sys.hours + ":" + Sys.minutes;
+                    color: aod-prev.ac; font-family: Theme.display; font-size: 50px; font-weight: 400; horizontal-alignment: center;
+                }
+                if Sys.aod-style == 1: VerticalLayout {
+                    width: 100%; alignment: center; spacing: -10px;
+                    Text { width: 100%; text: Sys.hours; color: #eef2f7eb; font-family: Theme.display; font-size: 46px; font-weight: 600; horizontal-alignment: center; }
+                    Text { width: 100%; text: Sys.minutes; color: aod-prev.ac; font-family: Theme.display; font-size: 46px; font-weight: 600; horizontal-alignment: center; }
+                }
+                if Sys.aod-style == 2: HorizontalLayout {
+                    width: 100%; alignment: center; height: 84px;
+                    Rectangle {
+                        width: 82px; height: 82px; border-radius: 41px; border-width: 2px; border-color: #ffffff38; background: #0a0c10;
+                        Rectangle { x: 40px; y: 6px; width: 2px; height: 8px; background: aod-prev.ac; }
+                        Rectangle { x: 40px; y: 18px; width: 3px; height: 24px; border-radius: 2px; background: #eef2f7; }
+                        Rectangle { x: 41px; y: 40px; width: 24px; height: 2px; border-radius: 1px; background: aod-prev.ac; }
+                        Rectangle { x: 37px; y: 37px; width: 8px; height: 8px; border-radius: 4px; background: aod-prev.ac; }
+                    }
+                }
+                if Sys.aod-style == 3: VerticalLayout {
+                    width: 100%; alignment: center; spacing: 6px;
+                    HorizontalLayout {
+                        width: 100%; alignment: center; spacing: 2px;
+                        Text { text: Sys.hours; color: #ffffffea; font-family: Theme.display; font-size: 52px; font-weight: 600; }
+                        Text { text: ":"; color: aod-prev.ac; font-family: Theme.display; font-size: 52px; font-weight: 600; }
+                        Text { text: Sys.minutes; color: #ffffffea; font-family: Theme.display; font-size: 52px; font-weight: 600; }
+                    }
+                    HorizontalLayout {
+                        width: 100%; alignment: center; height: 5px;
+                        Rectangle {
+                            width: 120px; height: 4px; border-radius: 2px; background: #ffffff22;
+                            Rectangle { x: 0; y: 0; width: 84px; height: 4px; border-radius: 2px; background: aod-prev.ac; }
+                        }
+                    }
+                }
+                Text { width: 100%; text: Sys.date + "  ·  " + Sys.battery + "%"; color: #94a3b8; font-family: Theme.body; font-size: 12px; horizontal-alignment: center; }
+            }
+        }
+        Rectangle { height: 6px; }
+        SwitchItem {
+            first: true; last: true;
+            label: @tr("Smart Always-On Display (AOD)");
+            detail: @tr("Show glanceable centered clock & controls on off screen");
+            on: Sys.smart-aod; toggled(v) => { Settings.row-toggled("p:smart_aod", v); }
+        }
+        Header { text: @tr("   Display mode"); }
+        for m[i] in [@tr("Tap to show (10s · best battery)"), @tr("Always while charging"), @tr("Always on (dim)")]: RadioRow {
+            first: i == 0; last: i == 2;
+            label: m; on: Sys.aod-mode == i;
+            clicked => { Sys.pref("aod_mode", i); }
+        }
+        Header { text: @tr("   Clock style"); }
+        for st[i] in [@tr("Classic Digital"), @tr("Stacked Bold"), @tr("Minimal Analog"), @tr("Desk Stand Neon")]: RadioRow {
+            first: i == 0; last: i == 3;
+            label: st; on: Sys.aod-style == i;
+            clicked => { Sys.pref("aod_style", i); }
+        }
+        Header { text: @tr("   Accent color"); }
+        GroupItem {
+            first: true; last: true; height: 72px;
+            HorizontalLayout {
+                x: 16px; width: parent.width - 32px; height: parent.height; alignment: center; spacing: 14px;
+                for c[i] in [#eef2f7, Theme.primary, #38bdf8, #fbbf24, #34d399]: Rectangle {
+                    width: 44px; height: 44px; border-radius: 22px; y: 14px;
+                    background: c;
+                    border-width: Sys.aod-color == i ? 3px : 1px;
+                    border-color: Sys.aod-color == i ? Theme.on-surface : Theme.outline-variant;
+                    if Sys.aod-color == i: Icon { d: Icons.check; size: 20px; tint: #000000; }
+                    TouchArea { clicked => { Sys.pref("aod_color", i); } }
+                }
+            }
+        }
+        Header { text: @tr("   AOD widgets & sensors"); }
+        SwitchItem {
+            first: true; label: @tr("Media controls on AOD");
+            detail: @tr("Pause, play & skip music directly without unlocking");
+            on: Sys.aod-media; toggled(v) => { Settings.row-toggled("p:aod_media", v); }
+        }
+        SwitchItem {
+            label: @tr("Weather & cellular signal");
+            detail: @tr("Show current temperature & 3G/4G indicator under clock");
+            on: Sys.aod-weather; toggled(v) => { Settings.row-toggled("p:aod_weather", v); }
+        }
+        SwitchItem {
+            label: @tr("Notification icons & preview");
+            detail: @tr("Show app badges and newest alert snippet on AOD");
+            on: Sys.aod-notifs; toggled(v) => { Settings.row-toggled("p:aod_notifs", v); }
+        }
+        SwitchItem {
+            last: true; label: @tr("Smart pocket mode");
+            detail: @tr("Uses proximity sensor to pause AOD & block accidental wake");
+            on: Sys.pocket-mode; toggled(v) => { Settings.row-toggled("p:pocket_mode", v); }
+        }
+        Header { text: @tr("   StandBy & Bedtime"); }
+        SwitchItem {
+            first: true; label: @tr("StandBy desk clock");
+            detail: @tr("Large clock, weather & media when charging in landscape");
+            on: Sys.standby-desk; toggled(v) => { Settings.row-toggled("p:standby_desk", v); }
+        }
+        SwitchItem {
+            label: @tr("Digital photo frame in StandBy");
+            detail: @tr("Cycle photos from ~/Pictures during StandBy");
+            on: Sys.standby-photos; toggled(v) => { Settings.row-toggled("p:standby_photos", v); }
+        }
+        SwitchItem {
+            last: true; label: @tr("Bedtime routine (23:00–07:00)");
+            detail: @tr("Auto Night Light, gentle dim & Cool profile at night");
+            on: Sys.bedtime-on; toggled(v) => { Settings.row-toggled("p:bedtime", v); }
         }
     }
 
@@ -1087,12 +1201,17 @@ export component SettingsApp inherits Rectangle {
                 TouchArea { clicked => { Style.set-wallpaper(i); } }
             }
         }
-        Header { text: @tr("   Custom photos (Home & Lock screen)"); }
+        Header { text: @tr("   Custom wallpaper from Gallery"); }
         GroupItem {
             first: true; last: true;
-            height: 92px + (Style.photo-choices.length == 0 ? 44px : min(8, Style.photo-choices.length) * 52px);
+            height: 118px;
             VerticalLayout {
-                x: 16px; y: 12px; width: parent.width - 32px; spacing: 8px;
+                x: 16px; y: 12px; width: parent.width - 32px; spacing: 10px;
+                HorizontalLayout {
+                    height: 44px; spacing: 8px;
+                    PillButton { horizontal-stretch: 1; height: 42px; pad: 12px; label: @tr("Choose Home photo"); active: true; clicked => { Style.pick-photo(0); } }
+                    PillButton { horizontal-stretch: 1; height: 42px; pad: 12px; label: @tr("Choose Lock photo"); solid: true; clicked => { Style.pick-photo(1); } }
+                }
                 HorizontalLayout {
                     height: 36px; spacing: 8px;
                     VerticalLayout {
@@ -1106,34 +1225,8 @@ export component SettingsApp inherits Rectangle {
                             color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide;
                         }
                     }
-                    PillButton { height: 34px; pad: 12px; label: @tr("Refresh"); active: true; clicked => { Style.refresh-photos(); } }
-                }
-                HorizontalLayout {
-                    height: 32px; spacing: 8px;
-                    if Style.custom-home-name != "": PillButton { height: 30px; pad: 12px; label: @tr("Reset Home"); clicked => { Style.clear-custom-wall(0); } }
-                    if Style.custom-lock-name != "": PillButton { height: 30px; pad: 12px; label: @tr("Reset Lock"); clicked => { Style.clear-custom-wall(1); } }
-                    if Style.custom-home-name == "" && Style.custom-lock-name == "": Text {
-                        text: @tr("Pick any photo from Pictures, Downloads or DCIM");
-                        color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; vertical-alignment: center; overflow: elide;
-                    }
-                }
-                if Style.photo-choices.length == 0: Text {
-                    height: 34px;
-                    text: @tr("No photos found yet — save images in Pictures or Downloads, then tap Refresh");
-                    color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; wrap: word-wrap;
-                }
-                for p[idx] in Style.photo-choices: HorizontalLayout {
-                    visible: idx < 8;
-                    height: idx < 8 ? 44px : 0px;
-                    spacing: 6px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: p;
-                        color: Theme.on-surface; font-family: Theme.body; font-size: 13px;
-                        vertical-alignment: center; overflow: elide;
-                    }
-                    PillButton { height: 32px; pad: 10px; label: @tr("Home"); active: true; clicked => { Style.set-home-photo(p); } }
-                    PillButton { height: 32px; pad: 10px; label: @tr("Lock"); solid: true; clicked => { Style.set-lock-photo(p); } }
+                    if Style.custom-home-name != "": PillButton { height: 32px; pad: 10px; label: @tr("Reset Home"); clicked => { Style.clear-custom-wall(0); } }
+                    if Style.custom-lock-name != "": PillButton { height: 32px; pad: 10px; label: @tr("Reset Lock"); clicked => { Style.clear-custom-wall(1); } }
                 }
             }
         }

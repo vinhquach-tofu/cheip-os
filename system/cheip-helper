@@ -1631,6 +1631,71 @@ PY
 		rm -rf "$TMPD"
 		exec "$0" cpu-apply
 		;;
+	oc)
+		# Hardware Overclock / Frequency Lock for SM-T295 (SDM429 4xA53 up to 2.016 GHz + Adreno 504 up to 320 MHz)
+		mkdir -p /var/lib/cheip
+		MODE="${2:-balanced}"
+		case "$MODE" in
+			cool)     _cmin=960000;  _cmax=1497600; _cgov=schedutil;   _gmin=19200000;  _gmax=216000000; _ggov=simple_ondemand; _ra=256;  _ct=50000; _gt=48000; _drop=0 ;;
+			balanced) _cmin=960000;  _cmax=2016000; _cgov=schedutil;   _gmin=19200000;  _gmax=320000000; _ggov=simple_ondemand; _ra=512;  _ct=58000; _gt=56000; _drop=0 ;;
+			smooth60) _cmin=1305600; _cmax=2016000; _cgov=schedutil;   _gmin=216000000; _gmax=320000000; _ggov=simple_ondemand; _ra=512;  _ct=61000; _gt=59000; _drop=0 ;;
+			turbo)    _cmin=1804800; _cmax=2016000; _cgov=performance; _gmin=320000000; _gmax=320000000; _ggov=performance;     _ra=1024; _ct=66000; _gt=64000; _drop=0 ;;
+			extreme)  _cmin=2016000; _cmax=2016000; _cgov=performance; _gmin=320000000; _gmax=320000000; _ggov=performance;     _ra=2048; _ct=68000; _gt=66000; _drop=1 ;;
+			*) echo "uso: oc cool|balanced|smooth60|turbo|extreme" >&2; exit 2 ;;
+		esac
+		echo "$MODE" > /var/lib/cheip/oc-mode
+		rm -f /var/lib/cheip/saver
+		# Bring all CPU cores online and tune cpufreq OPP bounds
+		for c in /sys/devices/system/cpu/cpu[0-9]*; do
+			[ -w "$c/online" ] && echo 1 > "$c/online" 2>/dev/null || true
+		done
+		for p in /sys/devices/system/cpu/cpufreq/policy*; do
+			[ -d "$p" ] || continue
+			_hmax=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 2016000)
+			_use_max=$_cmax; [ "$_use_max" -gt "$_hmax" ] && _use_max=$_hmax
+			_use_min=$_cmin; [ "$_use_min" -gt "$_use_max" ] && _use_min=$_use_max
+			echo "$_cgov" > "$p/scaling_governor" 2>/dev/null || true
+			echo "$_use_max" > "$p/scaling_max_freq" 2>/dev/null || true
+			echo "$_use_min" > "$p/scaling_min_freq" 2>/dev/null || true
+		done
+		# Tune Adreno GPU devfreq OPP bounds (eliminates 19.2 MHz wake stutter in smooth60/turbo/extreme)
+		for g in /sys/class/devfreq/*gpu* /sys/class/devfreq/*kgsl* /sys/class/devfreq/*adreno*; do
+			[ -d "$g" ] || continue
+			_gtop=$(tr ' ' '\n' < "$g/available_frequencies" 2>/dev/null | sort -n | tail -n 1)
+			[ -n "$_gtop" ] || _gtop=320000000
+			_gm=$_gmax; [ "$_gm" -gt "$_gtop" ] && _gm=$_gtop
+			[ "$MODE" = turbo ] || [ "$MODE" = extreme ] && _gm=$_gtop
+			_gn=$_gmin; [ "$_gn" -gt "$_gm" ] && _gn=$_gm
+			[ "$MODE" = turbo ] || [ "$MODE" = extreme ] && _gn=$_gm
+			echo "$_ggov" > "$g/governor" 2>/dev/null || true
+			echo "$_gm" > "$g/max_freq" 2>/dev/null || true
+			echo "$_gn" > "$g/min_freq" 2>/dev/null || true
+		done
+		# Tune eMMC read-ahead for faster app launch & asset streaming
+		for b in /sys/block/mmcblk0/queue/read_ahead_kb /sys/block/loop0/queue/read_ahead_kb; do
+			[ -w "$b" ] && echo "$_ra" > "$b" 2>/dev/null || true
+		done
+		# Tune thermal passive throttle ceiling
+		for z in /sys/class/thermal/thermal_zone*; do
+			[ -d "$z" ] || continue
+			zt=$(cat "$z/type" 2>/dev/null || true)
+			case "$zt" in
+				cpuss*|cpu*) _t=$_ct ;;
+				gpu*)        _t=$_gt ;;
+				*)           continue ;;
+			esac
+			for tp in "$z"/trip_point_*_type; do
+				[ -r "$tp" ] || continue
+				[ "$(cat "$tp" 2>/dev/null || true)" = passive ] && echo "$_t" > "${tp%_type}_temp" 2>/dev/null || true
+			done
+		done
+		if [ "$_drop" = 1 ]; then
+			sync
+			echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+			echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
+		fi
+		echo "oc=$MODE cpu=${_cmin}-${_cmax} gpu=${_gmin}-${_gmax}"
+		;;
 	charge-limit)
 		# Battery charge limit protection (80% / 85% / off) for SM-T295 pmi632-charger / smb2
 		mkdir -p /var/lib/cheip

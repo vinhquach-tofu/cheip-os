@@ -2424,3 +2424,288 @@ msgstr "Bãi đỗ xe"
 
 msgid "Hotels"
 msgstr "Khách sạn"
+
+msgid "Always-On Display"
+msgstr "Màn hình luôn bật (AOD)"
+
+msgid "Always-On Display & StandBy"
+msgstr "Màn hình luôn bật (AOD) & StandBy"
+
+msgid "Always-On Display (AOD Studio)"
+msgstr "Màn hình luôn bật (AOD Studio)"
+
+msgid "On · Tap to show"
+msgstr "Bật · Chạm để hiện"
+
+msgid "On · While charging"
+msgstr "Bật · Khi đang sạc"
+
+msgid "On · Always on"
+msgstr "Bật · Luôn hiển thị"
+
+msgid "Tap to show (10s · best battery)"
+msgstr "Chạm để hiện (10 giây · tiết kiệm pin)"
+
+msgid "Always while charging"
+msgstr "Luôn bật khi cắm sạc"
+
+msgid "Always on (dim)"
+msgstr "Luôn bật (mờ dịu mắt)"
+
+msgid "Classic Digital"
+msgstr "Đồng hồ số cổ điển"
+
+msgid "Stacked Bold"
+msgstr "Số lớn xếp chồng (Pixel / One UI)"
+
+msgid "Minimal Analog"
+msgstr "Đồng hồ kim tối giản"
+
+msgid "Desk Stand Neon"
+msgstr "Đồng hồ để bàn Neon + thanh pin"
+
+msgid "   Display mode"
+msgstr "   Chế độ hiển thị"
+
+msgid "   Clock style"
+msgstr "   Kiểu đồng hồ"
+
+msgid "   Accent color"
+msgstr "   Màu nhấn"
+
+msgid "   AOD widgets & sensors"
+msgstr "   Tiện ích & cảm biến AOD"
+
+msgid "Show glanceable centered clock & controls on off screen"
+msgstr "Hiện đồng hồ căn giữa và điều khiển nhạc khi tắt màn hình"
+
+msgid "Media controls on AOD"
+msgstr "Điều khiển nhạc ngay trên AOD"
+
+msgid "Pause, play & skip music directly without unlocking"
+msgstr "Phát, tạm dừng và chuyển bài trực tiếp không cần mở khóa"
+
+msgid "Weather & cellular signal"
+msgstr "Thời tiết & sóng di động"
+
+msgid "Show current temperature & 3G/4G indicator under clock"
+msgstr "Hiện nhiệt độ và mạng 3G/4G ngay dưới đồng hồ"
+
+msgid "Notification icons & preview"
+msgstr "Biểu tượng & xem trước thông báo"
+
+msgid "Show app badges and newest alert snippet on AOD"
+msgstr "Hiện icon ứng dụng và tin nhắn mới nhất trên AOD"
+
+msgid "Always On · Double-tap to wake"
+msgstr "Luôn bật · Chạm đúp để mở khóa"
+
+msgid "Edge Panel"
+msgstr "Thanh cạnh bên"
+
+msgid "Edge Quick Panel"
+msgstr "Thanh công cụ cạnh bên (Edge Panel)"
+
+msgid "Subtle side handle for instant app switching & tools"
+msgstr "Thanh kéo mảnh ở mép màn hình để mở nhanh app & công cụ"
+
+msgid "Quick apps"
+msgstr "Ứng dụng nhanh"
+
+msgid "Instant tools"
+msgstr "Công cụ nhanh"
+
+msgid "Shot"
+msgstr "Chụp màn"
+
+msgid "Record"
+msgstr "Quay phim"
+
+msgid "Rotate"
+msgstr "Xoay"
+
+msgid "Torch"
+msgstr "Đèn"
+
+msgid "Boost"
+msgstr "Tăng tốc"
+
+msgid "AOD Settings"
+msgstr "Cài đặt AOD"
+
+msgid "Live Performance HUD"
+msgstr "Bảng thông số hiệu năng trực tiếp (HUD)"
+
+msgid "Live Performance HUD (FPS · °C · RAM)"
+msgstr "Bảng thông số trực tiếp (FPS · °C · RAM)"
+
+msgid "Show floating FPS, CPU temperature, RAM & battery overlay"
+msgstr "Hiện FPS, nhiệt độ CPU, RAM và pin góc màn hình"
+
+msgid "   Custom wallpaper from Gallery"
+msgstr "   Chọn hình nền từ Thư viện ảnh"
+
+msgid "Choose Home photo"
+msgstr "Chọn ảnh Màn hình chính"
+
+msgid "Choose Lock photo"
+msgstr "Chọn ảnh Màn hình khóa"
+
+msgid "Choose Home wallpaper"
+msgstr "Chọn ảnh nền Màn hình chính"
+
+msgid "Choose Lock screen wallpaper"
+msgstr "Chọn ảnh nền Màn hình khóa"
+
+msgid "No photos in this folder"
+msgstr "Không có ảnh nào trong thư mục này"
+
+msgid "Gallery wallpaper, style, icons"
+msgstr "Ảnh nền thư viện, giao diện, biểu tượng"
+
+msgid "Brightness, Edge Panel, timeout, FPS"
+msgstr "Độ sáng, Thanh cạnh, thời gian tắt, FPS"
+
+msgid "   Double-tap & Quick Features"
+msgstr "   Chạm đúp & Tính năng nhanh"
+
+msgid "Display & text"
+msgstr "Hiển thị & văn bản"
+
+msgid "Font size"
+msgstr "Cỡ chữ"
+
+msgid "Bold text"
+msgstr "Chữ in đậm"
+
+msgid "Makes labels and body text easier to read"
+msgstr "Làm chữ đậm và rõ nét hơn toàn hệ thống"
+
+msgid "Extra dim"
+msgstr "Làm tối cực sâu (Extra Dim)"
+
+msgid "Dims screen below minimum brightness for dark rooms"
+msgstr "Giảm sáng thấp hơn mức tối thiểu cho phòng tối"
+
+msgid "High-contrast AMOLED black"
+msgstr "Tương phản cao đen AMOLED"
+
+msgid "Pure black surfaces with crisp high-contrast accents"
+msgstr "Nền đen tuyệt đối giúp chữ nổi bật và dịu mắt"
+
+msgid "Color correction (Monochrome)"
+msgstr "Chỉnh màu (Đen trắng)"
+
+msgid "Grayscale filter for eye comfort & reading"
+msgstr "Bộ lọc xám bảo vệ mắt và hỗ trợ đọc sách"
+
+msgid "Display size & magnification"
+msgstr "Kích thước hiển thị & thu phóng"
+
+msgid "Motion & interaction"
+msgstr "Chuyển động & tương tác"
+
+msgid "Reduce blur & transparency"
+msgstr "Giảm hiệu ứng mờ & đổ bóng"
+
+msgid "Touch & haptic feedback"
+msgstr "Rung phản hồi khi chạm"
+
+msgid "Keyboard key vibration"
+msgstr "Rung khi gõ bàn phím"
+
+msgid "Volume keys skip music tracks"
+msgstr "Phím âm lượng để chuyển bài hát"
+
+msgid "Three-finger screenshot"
+msgstr "Vuốt 3 ngón chụp màn hình"
+
+msgid "Keep screen awake"
+msgstr "Giữ màn hình luôn sáng"
+
+msgid "Vibration, audio & shortcuts"
+msgstr "Rung, âm thanh & phím tắt"
+
+msgid "Memory & Bug Reports"
+msgstr "Bộ nhớ & Báo cáo lỗi"
+
+msgid "Memory (RAM & ZRAM Swap)"
+msgstr "Bộ nhớ (RAM & ZRAM Swap)"
+
+msgid "Running services · Free RAM now"
+msgstr "Dịch vụ đang chạy · Dọn RAM ngay"
+
+msgid "ZRAM compressed swap size"
+msgstr "Dung lượng RAM ảo nén ZRAM"
+
+msgid "ZRAM swap size"
+msgstr "Dung lượng ZRAM Swap"
+
+msgid "OEM unlocking (Bootloader)"
+msgstr "Mở khóa OEM (Bootloader)"
+
+msgid "Debugging"
+msgstr "Gỡ lỗi (Debugging)"
+
+msgid "Wireless debugging (Wi-Fi SSH)"
+msgstr "Gỡ lỗi không dây (Wi-Fi SSH)"
+
+msgid "Networking"
+msgstr "Mạng (Networking)"
+
+msgid "Private DNS AdBlocker"
+msgstr "DNS riêng chặn quảng cáo (AdBlock)"
+
+msgid "Reset Wi-Fi stack (WCNSS)"
+msgstr "Khởi động lại bộ thu Wi-Fi (WCNSS)"
+
+msgid "Hardware Overclock & GPU Rendering"
+msgstr "Ép xung phần cứng & Đồ họa GPU"
+
+msgid "CPU / GPU Overclock & Frequency Lock"
+msgstr "Ép xung & Khóa xung nhịp CPU / GPU"
+
+msgid "CPU / GPU Overclock & Boost"
+msgstr "Ép xung & Tăng tốc CPU / GPU"
+
+msgid "Thermal & power profile"
+msgstr "Cấu hình nhiệt độ & năng lượng"
+
+msgid "Live SoC telemetry"
+msgstr "Thông số CPU / GPU / Nhiệt độ trực tiếp"
+
+msgid "Disable HW blur / shadows (Adreno boost)"
+msgstr "Tắt bóng mờ phần cứng (Tăng tốc GPU Adreno)"
+
+msgid "Force peak refresh rate (60 Hz) & DPI"
+msgstr "Ép tần số quét tối đa 60 Hz & chỉnh DPI"
+
+msgid "Drawing"
+msgstr "Hiển thị & Vẽ (Drawing)"
+
+msgid "Show layout bounds"
+msgstr "Hiển thị đường biên bố cục (Layout bounds)"
+
+msgid "Font scale"
+msgstr "Tỉ lệ cỡ chữ"
+
+msgid "Smallest width"
+msgstr "Chiều rộng tối thiểu (Smallest width)"
+
+msgid "Simulate color space"
+msgstr "Mô phỏng không gian màu"
+
+msgid "Override force-dark"
+msgstr "Ép buộc chế độ tối (Force Dark)"
+
+msgid "Monitoring"
+msgstr "Giám sát hiệu năng (Monitoring)"
+
+msgid "Apps & Background Limits"
+msgstr "Ứng dụng & Giới hạn chạy nền"
+
+msgid "Background process limit"
+msgstr "Giới hạn tiến trình chạy nền"
+
+msgid "Turn off Developer options"
+msgstr "Tắt Tùy chọn nhà phát triển"
