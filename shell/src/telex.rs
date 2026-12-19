@@ -741,7 +741,8 @@ mod tests {
     fn vni_romaji_and_hangul_imes() {
         assert_eq!(type_lang("vi_vni", "Tie6ng1 Vie6t5"), "Tiếng Việt");
         assert_eq!(type_lang("vi_vni", "d9u7o7c5"), "được");
-        assert_eq!(type_lang("ja", "konnnichiwa"), "こんにちは");
+        assert_eq!(type_lang("ja", "konnnichiha"), "こんにちは");
+        assert_eq!(type_lang("ja", "konnnichiwa"), "こんにちわ");
         assert_eq!(type_lang("ko", "ㅎㅏㄴㄱㅡㄹ"), "한글");
         assert!(KBD_LANGS.len() >= 9);
     }
