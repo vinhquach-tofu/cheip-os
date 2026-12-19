@@ -1219,10 +1219,14 @@ fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
         None => std::process::Command::new(prog),
     };
     c.args(args);
+    if app == "linux.chromium" {
+        c.args(["--ozone-platform=wayland", "--enable-features=UseOzonePlatform", "--no-sandbox", "--disable-dev-shm-usage", "--touch-events=enabled", "--enable-pinch"]);
+    }
     c.env("WAYLAND_DISPLAY", &socket)
         .env("XDG_SESSION_TYPE", "wayland")
         .env("GDK_BACKEND", "wayland")
         .env("MOZ_ENABLE_WAYLAND", "1")
+        .env("MOZ_USE_XINPUT2", "1")
         .env("XDG_RUNTIME_DIR", std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/0".into()))
         // No LIBGL_ALWAYS_SOFTWARE / MOZ_WEBRENDER: with them Firefox
         // 153 segfaults at start on the phone (tested 01/12); without

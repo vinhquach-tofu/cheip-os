@@ -262,6 +262,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "maps" => i.get_app_maps(),
         "code" => i.get_app_code(),
         "gadgets" => i.get_dashboard_f(),
+        "linux.firefox" | "linux.chromium" | "linux.epiphany" => i.get_app_browser(),
         "linux.amberol" => i.get_music_f(),
         "linux.foliate" => i.get_doc_f(),
         "linux.tuba" => i.get_message_f(),
@@ -4828,7 +4829,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         if s.store.data.prefs.get("noanim").map(|v| v == "1").unwrap_or(false) {
             set_no_anim_pref(ui, true);
         }
-        ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").map(|v| v == "1").unwrap_or(false));
+        ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").map(|v| v == "1").unwrap_or(true));
         // Battery Saver as the system left it (it survives a reboot)
         let saver = s.live && sys::saver_on();
         drop(s);
