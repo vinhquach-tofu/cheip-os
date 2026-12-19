@@ -413,9 +413,9 @@ fn list_download_apks() -> Vec<SharedString> {
 
 fn mirror_url_from_ip(wip: &str) -> String {
     if !wip.is_empty() {
-        format!("USB: http://172.16.42.1/mirror  ·  Wi-Fi: http://{wip}/mirror")
+        format!("USB: http://172.16.42.1:8081/mirror  ·  Wi-Fi: http://{wip}:8081/mirror")
     } else {
-        "USB: http://172.16.42.1/mirror  ·  Installers: /pc".into()
+        "USB: http://172.16.42.1:8081/mirror  ·  PC Hub: :8081/pc".into()
     }
 }
 
@@ -442,14 +442,25 @@ fn refresh_stats(ui: &AppWindow) {
     let net_ty = ui.global::<Sys>().get_cell_tech().to_string();
     let sig = ui.global::<Sys>().get_cell_bars();
     crate::bg(move || {
-        let hid_ready = Path::new("/dev/hidg0").exists();
-        let temp = cpu_temp_c().map(|c| format!("{c}°C"));
-        let ip = local_wifi_ip();
-        let wurl = if webdrop_on { webdrop_url_from_ip(&ip) } else { String::new() };
-        let murl = if mirror_on { mirror_url_from_ip(&ip) } else { String::new() };
+        let hid_ready = tab == 0 && Path::new("/dev/hidg0").exists();
+        let temp = if tab == 5 || tab == 4 { cpu_temp_c().map(|c| format!("{c}°C")) } else { None };
+        let need_ip = matches!(tab, 1 | 2 | 4);
+        let ip = if need_ip { local_wifi_ip() } else { String::new() };
+        let wurl = if webdrop_on && need_ip { webdrop_url_from_ip(&ip) } else { String::new() };
+        let murl = if mirror_on && need_ip { mirror_url_from_ip(&ip) } else { String::new() };
+        let pc_disp_alive = if tab == 1 {
+            std::fs::read_to_string("/run/cheip-pc-display.pid")
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .map(|pid| Path::new(&format!("/proc/{pid}")).exists())
+                .unwrap_or(false)
+        } else {
+            false
+        };
         let telem = if tab == 4 { Some(read_local_telemetry()) } else { None };
-        let apks = if tab == 3 { Some(list_download_apks()) } else { None };
-        let and_info = if tab == 3 && live {
+        let and_installed = !live || crate::system::waydroid_installed();
+        let apks = if tab == 3 && and_installed { Some(list_download_apks()) } else { None };
+        let and_info = if tab == 3 && live && and_installed {
             crate::system::helper_out(&["android", "status-info"]).and_then(|s| parse_android_status(&s))
         } else {
             None
@@ -459,44 +470,64 @@ fn refresh_stats(ui: &AppWindow) {
         } else {
             None
         };
-        let pc = std::fs::read_to_string(PC_STATS_PATH)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-            .map(|v| {
-                let now = chrono::Utc::now().timestamp();
-                let ts = v["ts"].as_i64().unwrap_or(0);
-                let fresh = now.saturating_sub(ts) <= 15;
-                let cpu = v["cpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
-                let ct = v["cpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
-                let gpu = v["gpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
-                let gt = v["gpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
-                let ram = v["ram"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
-                let fps = v["fps"].as_i64().map(|n| format!("{n}")).unwrap_or_else(|| "--".into());
-                let track = v["track"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-                (fresh, format!("{cpu}{ct}"), format!("{gpu}{gt}"), ram, fps, track)
-            });
+        let pc = if tab == 1 {
+            std::fs::read_to_string(PC_STATS_PATH)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .map(|v| {
+                    let now = chrono::Utc::now().timestamp();
+                    let ts = v["ts"].as_i64().unwrap_or(0);
+                    let fresh = now.saturating_sub(ts) <= 15;
+                    let cpu = v["cpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                    let ct = v["cpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
+                    let gpu = v["gpu"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                    let gt = v["gpu_temp"].as_f64().map(|n| format!(" {n:.0}°")).unwrap_or_default();
+                    let ram = v["ram"].as_f64().map(|n| format!("{n:.0}%")).unwrap_or_else(|| "--".into());
+                    let fps = v["fps"].as_i64().map(|n| format!("{n}")).unwrap_or_else(|| "--".into());
+                    let track = v["track"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+                    (fresh, format!("{cpu}{ct}"), format!("{gpu}{gt}"), ram, fps, track)
+                })
+        } else {
+            None
+        };
         BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else { return };
             let g = ui.global::<GadgetsG>();
-            g.set_hid_ready(hid_ready);
-            if hid_ready {
-                g.set_hid_status("Connected (/dev/hidg0 + /dev/hidg1 ready)".into());
-            } else if usb_hid {
-                g.set_hid_status("Enabled · waiting for USB host / kernel f_hid".into());
-            } else {
-                g.set_hid_status("Turn on USB HID to use tablet as PC Macro Deck or Touchpad".into());
+            if tab == 0 {
+                g.set_hid_ready(hid_ready);
+                if hid_ready {
+                    g.set_hid_status("Connected (/dev/hidg0 + /dev/hidg1 ready)".into());
+                } else if usb_hid {
+                    g.set_hid_status("Enabled · waiting for USB host / kernel f_hid".into());
+                } else {
+                    g.set_hid_status("Turn on USB HID to use tablet as PC Macro Deck or Touchpad".into());
+                }
+            }
+            if tab == 1 {
+                g.set_pc_display_on(pc_disp_alive);
+                g.set_pc_display_status(if pc_disp_alive {
+                    "Listening on UDP :5600 (Venus HW H.264 · waiting for PC stream)".into()
+                } else {
+                    "Off · Tap Start Receiver, then run Windows/Linux installer on PC".into()
+                });
+            }
+            g.set_and_installed(and_installed);
+            if !and_installed {
+                g.set_and_state("Not installed".into());
             }
             if let Some(t) = temp {
                 g.set_tablet_temp(t.into());
             }
-            let ssh_line = if !ip.is_empty() {
-                format!("ssh cheip@172.16.42.1  ·  Wi-Fi: ssh cheip@{ip}")
-            } else {
-                "ssh cheip@172.16.42.1 (USB NCM)".into()
-            };
-            g.set_lab_ssh(ssh_line.into());
-            g.set_tablet_ip(ip.into());
+            if need_ip {
+                let ssh_line = if !ip.is_empty() {
+                    format!("ssh cheip@172.16.42.1  ·  Wi-Fi: ssh cheip@{ip}")
+                } else {
+                    "ssh cheip@172.16.42.1 (USB NCM)".into()
+                };
+                g.set_lab_ssh(ssh_line.into());
+                g.set_tablet_ip(ip.into());
+            }
             if let Some((c, gp, b, gov)) = telem {
                 g.set_lab_cpu(c.into());
                 g.set_lab_gpu(gp.into());
@@ -535,10 +566,10 @@ fn refresh_stats(ui: &AppWindow) {
                     g.set_hotspot_status("Off · Share tablet 4G LTE over Wi-Fi AP".into());
                 }
             }
-            if ui.global::<Sys>().get_webdrop_on() {
+            if need_ip && ui.global::<Sys>().get_webdrop_on() {
                 ui.global::<Sys>().set_webdrop_url(wurl.into());
             }
-            if ui.global::<Sys>().get_mirror_on() {
+            if need_ip && ui.global::<Sys>().get_mirror_on() {
                 ui.global::<Sys>().set_mirror_url(murl.into());
             }
             if let Some((fresh, cpu, gpu, ram, fps, track)) = pc {
@@ -712,7 +743,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         ui.global::<Sys>().set_mirror_on(false);
                         toast(&ui, "Could not start Live Screen Mirror");
                     } else {
-                        toast(&ui, if on { "Live Mirror ON: http://172.16.42.1/mirror" } else { "Live Mirror stopped (0 MB RAM)" });
+                        toast(&ui, if on { "Live Mirror ON: http://172.16.42.1:8081/mirror" } else { "Live Mirror stopped (0 MB RAM)" });
                     }
                     refresh_stats(&ui);
                 }
@@ -726,17 +757,68 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let Some(ui) = w.upgrade() else { return };
         let live = shared().map(|s| s.borrow().live).unwrap_or(false);
         if !live {
+            ui.global::<GadgetsG>().set_pc_display_on(true);
+            ui.global::<GadgetsG>().set_pc_display_status("Listening on UDP :5600 (demo)".into());
             toast(&ui, "60 FPS PC Display Receiver ready (UDP :5600)");
             return;
         }
-        std::thread::spawn(|| {
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
             let ok = crate::system::helper(&["pc-display", "start"]);
-            toast_any(if ok {
-                "60 FPS Display Receiver listening on UDP :5600"
-            } else {
-                "Install gstreamer-tools or moonlight-qt for native receiver"
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    ui.global::<GadgetsG>().set_pc_display_on(ok);
+                    toast(&ui, if ok {
+                        "60 FPS Display Receiver ON (UDP :5600) — run installer on PC"
+                    } else {
+                        "Install gstreamer-tools or moonlight-qt for native receiver"
+                    });
+                    refresh_stats(&ui);
+                }
             });
         });
+    });
+
+    let w = ui.as_weak();
+    g.on_stop_pc_display(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        ui.global::<GadgetsG>().set_pc_display_on(false);
+        if !live {
+            ui.global::<GadgetsG>().set_pc_display_status("Off".into());
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let _ = crate::system::helper(&["pc-display", "stop"]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    toast(&ui, "60 FPS Display Receiver stopped");
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    // 1-Tap PC Installer Hub starter: turns on gtolte-mirror (:8081/pc) and copies link
+    let w = ui.as_weak();
+    g.on_start_pc_hub(move || {
+        let Some(ui) = w.upgrade() else { return };
+        if !ui.global::<Sys>().get_mirror_on() {
+            ui.global::<GadgetsG>().invoke_toggle_mirror(true);
+        }
+        controller::clip_copied("http://172.16.42.1:8081/pc");
+        toast(&ui, "PC Hub ON · Open http://172.16.42.1:8081/pc on PC (copied)");
+    });
+
+    let w = ui.as_weak();
+    g.on_copy_text(move |txt| {
+        let Some(ui) = w.upgrade() else { return };
+        let s = txt.trim().to_string();
+        if !s.is_empty() {
+            controller::clip_copied(&s);
+            toast(&ui, &format!("Copied: {s}"));
+        }
     });
 
     // USB Wi-Fi Tethering toggle
@@ -970,13 +1052,14 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         });
     });
 
-    // Quick Linux Terminal launcher (opens Cheip Code directly on its terminal panel!)
+    // Quick Linux Terminal launcher (opens built-in Code directly in full-screen Terminal panel!)
     let w = ui.as_weak();
     g.on_open_terminal(move || {
         let Some(ui) = w.upgrade() else { return };
         #[cfg(feature = "native")]
         {
             ui.global::<crate::CodeG>().set_panel(2);
+            ui.global::<crate::CodeG>().invoke_opened();
         }
         let sh = ui.global::<Shell>();
         sh.invoke_open_app("code".into(), 180.0, 180.0, 56.0);

@@ -1107,14 +1107,14 @@ CONF
 import os, select, sys, time
 cmd = sys.argv[1].strip() + "\r\n"
 out = ""
-for attempt in range(2):
+for attempt in range(4):
     fd = os.open("/dev/wwan0at0", os.O_RDWR | os.O_NONBLOCK)
     try:
         while select.select([fd], [], [], 0.05)[0]:
             if not os.read(fd, 1024): break
         os.write(fd, cmd.encode("ascii"))
         buf = b""
-        end = time.time() + 2.0
+        end = time.time() + 1.8
         while time.time() < end:
             r, _, _ = select.select([fd], [], [], 0.2)
             if r:
@@ -1128,8 +1128,8 @@ for attempt in range(2):
             break
     finally:
         os.close(fd)
-    time.sleep(0.15)
-print(out if out else "(no reply)")
+    time.sleep(0.22)
+print(out if out else "(modem port busy with ModemManager - retry)")
 PY
 				elif command -v mmcli >/dev/null 2>&1; then
 					timeout 8 mmcli -m any --command="$CMD" 2>&1 || true
@@ -1808,8 +1808,10 @@ EOF
 					ENC="h264_v4l2m2m -b:v 2500k"
 				fi
 				printf '%s\n' "$OUT" > /run/cheip-rec.out
+				DRM_CARD=$(readlink -f /dev/dri/by-path/*display*-card 2>/dev/null | head -n 1 || true)
+				[ -c "$DRM_CARD" ] || DRM_CARD=$(ls /dev/dri/card[0-9]* 2>/dev/null | head -n 1 || echo /dev/dri/card0)
 				# shellcheck disable=SC2086
-				setsid sh -c 'exec ffmpeg -y -loglevel error -f kmsgrab -framerate 24 -i - -vf "hwdownload,format=bgr0,format=nv12" -c:v '"$ENC"' -movflags +faststart "$1"' _ "$OUT" >/var/log/cheip-rec.log 2>&1 &
+				setsid sh -c 'exec ffmpeg -y -loglevel error -device "$2" -f kmsgrab -framerate 24 -i - -vf "hwdownload,format=bgr0,format=nv12" -c:v '"$ENC"' -movflags +faststart "$1"' _ "$OUT" "$DRM_CARD" >/var/log/cheip-rec.log 2>&1 &
 				echo $! > "$PIDF"
 				;;
 			stop)
@@ -2098,6 +2100,44 @@ PY
 				;;
 			*) echo "uso: lab telemetry|cmd" >&2; exit 2 ;;
 		esac
+		;;
+	bugreport)
+		# Android-style Developer Options Bug Report saved to ~/Downloads/
+		H=$(awk -F: '$3==10000{print $6; exit}' /etc/passwd 2>/dev/null || echo /home/cheip)
+		DL="$H/Downloads"
+		mkdir -p "$DL"
+		OUT="$DL/cheip-bugreport-$(date +%Y%m%d-%H%M%S).txt"
+		{
+			echo "=== CHEIP OS BUG REPORT ($(date)) ==="
+			uname -a 2>/dev/null || true
+			echo ""
+			echo "=== MEMORY & SWAP ==="
+			free -m 2>/dev/null || true
+			cat /proc/swaps 2>/dev/null || true
+			echo ""
+			echo "=== CPU & GPU ==="
+			for c in /sys/devices/system/cpu/cpu*/cpufreq; do
+				[ -d "$c" ] && echo "$c: gov=$(cat $c/scaling_governor 2>/dev/null) cur=$(cat $c/scaling_cur_freq 2>/dev/null) max=$(cat $c/scaling_max_freq 2>/dev/null)"
+			done
+			for d in /sys/class/devfreq/*; do
+				[ -d "$d" ] && echo "$d: cur=$(cat $d/cur_freq 2>/dev/null) max=$(cat $d/max_freq 2>/dev/null)"
+			done
+			echo ""
+			echo "=== RENDERER & FRAMES ==="
+			cat /run/user/10000/cheip-renderer.txt /run/user/10000/cheip-frames.txt 2>/dev/null || true
+			echo ""
+			echo "=== NETWORK & MODEM ==="
+			ip -4 -o addr 2>/dev/null || true
+			mmcli -m any 2>/dev/null | head -n 30 || true
+			echo ""
+			echo "=== SHELL LOG (LAST 60 LINES) ==="
+			tail -n 60 /var/log/cheip-shell.log 2>/dev/null || true
+			echo ""
+			echo "=== DMESG (LAST 60 LINES) ==="
+			dmesg 2>/dev/null | tail -n 60 || true
+		} > "$OUT"
+		chown 10000:10000 "$OUT" 2>/dev/null || true
+		echo "$OUT"
 		;;
 	update-gtolte)
 		# 1-tap OTA update directly from vinhquach-tofu/cheip-os GitHub Release (gtolte-dev)

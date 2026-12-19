@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh\n"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Network & internet"
+msgstr "网络和互联网"
+
+msgid "Connected devices"
+msgstr "已连接的设备"
+
+msgid "Apps"
+msgstr "应用"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "Battery"
+msgstr "电池"
+
+msgid "Storage"
+msgstr "存储空间"
+
+msgid "Sound & vibration"
+msgstr "声音和振动"
+
+msgid "Display & touch"
+msgstr "显示和触控"
+
+msgid "Wallpaper & home"
+msgstr "壁纸和主屏幕"
+
+msgid "Accessibility"
+msgstr "无障碍"
+
+msgid "Security & lock screen"
+msgstr "安全和锁屏"
+
+msgid "Location"
+msgstr "位置信息"
+
+msgid "Android apps"
+msgstr "Android 应用"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Languages, time, reset"
+msgstr "语言、时间、重置"
+
+msgid "System update"
+msgstr "系统更新"
+
+msgid "About "
+msgstr "关于 "
+
+msgid "About phone"
+msgstr "关于设备"
+
+msgid "Languages"
+msgstr "语言"
+
+msgid "Keyboard"
+msgstr "键盘"
+
+msgid "Date & time"
+msgstr "日期和时间"
+
+msgid "Developer options"
+msgstr "开发者选项"
+
+msgid "Reset options"
+msgstr "重置选项"
+
+msgid "Search settings"
+msgstr "搜索设置"
+
+msgid "Changing language…"
+msgstr "正在切换语言…"
+
+msgid "Use Wi-Fi"
+msgstr "开启 Wi-Fi"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Connect"
+msgstr "连接"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Power off"
+msgstr "关机"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Lock"
+msgstr "锁定"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "Next"
+msgstr "下一步"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Paste"
+msgstr "粘贴"
+
+msgid "Cut"
+msgstr "剪切"
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "Phone"
+msgstr "电话"
+
+msgid "Messages"
+msgstr "短信"
+
+msgid "Browser"
+msgstr "浏览器"
+
+msgid "Camera"
+msgstr "相机"
+
+msgid "Files"
+msgstr "文件"
+
+msgid "Clock"
+msgstr "时钟"
+
+msgid "Calendar"
+msgstr "日历"
+
+msgid "Notes"
+msgstr "笔记"
+
+msgid "Calculator"
+msgstr "计算器"
+
+msgid "Store"
+msgstr "应用商店"
+
+msgid "Weather"
+msgstr "天气"
+
+msgid "Music"
+msgstr "音乐"
+
+msgid "Swipe up to unlock"
+msgstr "向上滑动解锁"
+
+msgid "Charging"
+msgstr "正在充电"
+
+msgid "No notifications"
+msgstr "没有通知"
+
+msgid "Clear all"
+msgstr "全部清除"
+
+msgid "Flashlight"
+msgstr "手电筒"
+
+msgid "Auto-rotate"
+msgstr "自动旋转"
+
+msgid "Airplane mode"
+msgstr "飞行模式"
+
+msgid "Dark theme"
+msgstr "深色主题"
+
+msgid "Battery Saver"
+msgstr "省电模式"
+
+msgid "Night Light"
+msgstr "护眼模式"
+
+msgid "Remove animations"
+msgstr "移除动画"
+
+msgid "Gadgets & PC Tools"
+msgstr "实用工具与电脑互联"
+
+msgid "Today"
+msgstr "今天"
+
+msgid "space"
+msgstr "空格"

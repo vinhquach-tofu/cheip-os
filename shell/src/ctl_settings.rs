@@ -387,7 +387,7 @@ fn note(t: &str) -> SRow {
 /// Valori a scelta: la riga mostra il valore e un tocco passa al successivo
 // (no lists without a row: Performance, USB mode, Private DNS, animation
 // scale and the old screen timeout list did nothing and are gone)
-const OPTIONS: [(&str, &[&str]); 9] = [
+const OPTIONS: [(&str, &[&str]); 12] = [
     ("zram", &["512 MB", "768 MB", "1 GB", "Off", "256 MB"]),
     ("nightsched", &crate::night::SCHEDULES),
     ("lockscreen", &["Show all notifications", "Don't show notifications"]),
@@ -397,6 +397,9 @@ const OPTIONS: [(&str, &[&str]); 9] = [
     ("iconsize", &["Small", "Normal", "Large"]),
     ("gridtab", &["As many columns as fit", "7 columns", "6 columns", "5 columns", "4 columns", "3 columns"]),
     ("dev_gov", &["schedutil", "performance", "powersave", "ondemand"]),
+    ("dev_anim", &["Off (0x)", "0.5x", "1x (Default)", "1.5x", "2x"]),
+    ("dev_prof", &["Cool (Battery)", "Balanced", "60 FPS Performance"]),
+    ("dev_usb", &["MTP File Transfer", "USB HID Keyboard/Mouse", "USB Internet Tethering", "Charging & SSH Only"]),
 ];
 
 fn opt(st: &State, k: &str) -> String {
@@ -412,6 +415,25 @@ fn opt(st: &State, k: &str) -> String {
             }
         }
     }
+    if k == "dev_anim" {
+        let sc = st.store.data.prefs.get("anim_scale").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        return if sc <= 0.01 { "Off (0x)" } else if sc <= 0.6 { "0.5x" } else if sc <= 1.1 { "1x (Default)" } else if sc <= 1.6 { "1.5x" } else { "2x" }.into();
+    }
+    if k == "dev_prof" {
+        let p = st.store.data.prefs.get("perf_profile").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+        return match p { 0 => "Cool (Battery)", 2 => "60 FPS Performance", _ => "Balanced" }.into();
+    }
+    if k == "dev_usb" {
+        return if std::path::Path::new("/var/lib/cheip/usb-tether").exists() {
+            "USB Internet Tethering"
+        } else if std::path::Path::new("/var/lib/cheip/usb-hid").exists() {
+            "USB HID Keyboard/Mouse"
+        } else if std::path::Path::new("/var/lib/cheip/mtp").exists() {
+            "MTP File Transfer"
+        } else {
+            "Charging & SSH Only"
+        }.into();
+    }
     if let Some(v) = st.store.data.prefs.get(k) {
         return v.clone();
     }
@@ -423,15 +445,15 @@ fn opt(st: &State, k: &str) -> String {
         "gridcols" => "4 columns, rows that fit".into(),
         "iconsize" => "Normal".into(),
         "lock_right" => "Camera".into(),
-        "lang" => crate::i18n::languages().iter().map(|(_, n)| n.to_string()).collect(),
         _ => OPTIONS.iter().find(|(n, _)| *n == k).map(|(_, v)| v[0].to_string()).unwrap_or_default(),
     }
 }
 
-/// Choices for a list row: fixed ones, or any app for the shortcuts
+/// Choices for a list row: fixed ones, languages, or any app for the shortcuts
 fn opt_list(ui: &AppWindow, _st: &State, k: &str) -> Vec<String> {
     use slint::Model;
     match k {
+        "lang" => crate::i18n::languages().into_iter().map(|(_, n)| n.to_string()).collect(),
         "lock_left" | "lock_right" | "powerapp" => {
             let mut v: Vec<String> = vec![if k == "powerapp" { "Off" } else { "None" }.into(), "Flashlight".into(), "Camera".into()];
             let mut apps: Vec<String> = ui.global::<Shell>().get_apps().iter()
@@ -458,6 +480,9 @@ fn opt_title(k: &str) -> &'static str {
         "gridcols" | "gridtab" => "Home grid",
         "iconsize" => "Icon size",
         "dev_gov" => "CPU governor",
+        "dev_anim" => "Animation scale",
+        "dev_prof" => "Performance profile",
+        "dev_usb" => "Default USB configuration",
         _ => "Choose",
     }
 }
@@ -476,6 +501,7 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
         slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
             crate::i18n::set(&code);
             let Some(ui) = w.upgrade() else { return };
+            crate::controller::sync_kbd_for_system_lang(&ui, &code);
             if let Some(st) = shared() {
                 if let Ok(s) = st.try_borrow() {
                     crate::controller::push_all(&ui, &s);
@@ -518,6 +544,39 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
             });
         }
         toast(ui, &format!("CPU governor set to {val}"));
+    }
+    if k == "dev_anim" {
+        let sc: f32 = if val.starts_with("Off") { 0.0 } else if val.starts_with("0.5") { 0.5 } else if val.starts_with("1.5") { 1.5 } else if val.starts_with("2") { 2.0 } else { 1.0 };
+        s.store.data.prefs.insert("anim_scale".into(), format!("{sc:.1}"));
+        s.store.save();
+        ui.global::<Theme>().set_anim_scale(sc);
+        toast(ui, &format!("Animation scale: {val}"));
+    }
+    if k == "dev_prof" {
+        let idx = if val.starts_with("Cool") { 0 } else if val.starts_with("60") { 2 } else { 1 };
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(0), move || {
+            if let Some(ui) = w.upgrade() {
+                crate::controller::set_perf_profile(&ui, idx);
+            }
+        });
+    }
+    if k == "dev_usb" {
+        let mode = val.to_string();
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(0), move || {
+            let Some(ui) = w.upgrade() else { return };
+            match mode.as_str() {
+                "MTP File Transfer" => crate::controller::set_usb_files(&ui, true),
+                "USB HID Keyboard/Mouse" => ui.global::<crate::GadgetsG>().invoke_toggle_hid(true),
+                "USB Internet Tethering" => ui.global::<crate::GadgetsG>().invoke_toggle_tether(true),
+                _ => {
+                    crate::controller::set_usb_files(&ui, false);
+                    ui.global::<crate::GadgetsG>().invoke_toggle_hid(false);
+                    ui.global::<crate::GadgetsG>().invoke_toggle_tether(false);
+                }
+            }
+        });
     }
 }
 
@@ -911,24 +970,38 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         ]),
         "developer" => {
             let sysg = ui.global::<Sys>();
+            let flat_on = ui.global::<Theme>().get_flat();
             ("Developer options".into(), vec![
-                h("Rendering & UI"),
-                sw("p:fps", "Show frame rate", "Frames per second and GPU renderer overlay", pb(st, "fps", false)),
-                sw("p:noanim", "Remove all animations", "Instant 0 ms transitions across the shell", pb(st, "noanim", false)),
-                sw("t:caffeine", "Stay awake", "Keep screen on without auto timeout", sysg.get_caffeine()),
-                h("Hardware & Kernel"),
-                val("opt:dev_gov", "CPU governor", &opt(st, "dev_gov")),
-                val("", "Kernel", &sysg.get_kernel()),
-                val("", "CPU / GPU", &format!("{} · {}", sysg.get_cpu_clock(), sysg.get_gpu_clock())),
-                val("", "USB SSH (NCM)", "cheip@172.16.42.1 (port 22)"),
-                h("Tools & Boot Modes"),
-                act("act:open_gadgets", "Hardware & Modem Lab (Gadgets)", "Modem AT console, port scanner, hotspot, USB HID, PC Companion", i.get_dashboard_f()),
+                h("Memory & Diagnostics"),
+                val("", "Running memory (RAM)", &format!("{} / {} MB  ·  Swap {}/{} MB", sysg.get_mem_used(), sysg.get_mem_total(), sysg.get_swap_used(), sysg.get_swap_total())),
+                act("act:bugreport", "Take bug report", "Save full logs, kernel dmesg & hardware stats to ~/Downloads", i.get_download()),
                 act("act:open_log", "System log & live diagnostics", "Battery, GPU, Wi-Fi, USB and kernel logs", i.get_code_f()),
+                h("Debugging & USB"),
+                val("", "USB debugging (SSH / NCM)", "ssh cheip@172.16.42.1 (port 22)"),
+                sw("t:caffeine", "Stay awake", "Screen never sleeps while active", sysg.get_caffeine()),
+                val("opt:dev_usb", "Default USB configuration", &opt(st, "dev_usb")),
+                sw("x:remote", "USB repair access", "Lets the Cheip OS developer connect over USB on next boot", std::path::Path::new("/var/lib/cheip/remote-on").exists()),
+                h("Drawing & GPU Acceleration"),
+                val("opt:dev_anim", "Window & transition animation scale", &opt(st, "dev_anim")),
+                sw("p:noanim", "Remove all animations", "Instant 0 ms transitions and skip snapshot stalls", pb(st, "noanim", false)),
+                sw("p:flat", "Disable blur shadows (Adreno GPU boost)", "Avoids multi-pass FBO blurs for smoother 60 fps", flat_on),
+                sw("p:fps", "Show refresh rate & FPS overlay", "Live Skia/GPU frame rate and CPU frame time", pb(st, "fps", false)),
+                nav("nav:display", "Display size & frame rate", "DPI scaling, 60 fps lock, Smart AOD", i.get_brightness()),
+                sw("t:gray", "Simulate color space (Monochrome)", "Reading grayscale filter", sysg.get_reading_mode()),
+                sw("style:dark", "Force Dark theme", "Dark surface palette across shell", ui.global::<Theme>().get_dark()),
+                h("Hardware, CPU & Background Limits"),
+                val("opt:dev_prof", "Performance & thermal profile", &opt(st, "dev_prof")),
+                val("opt:dev_gov", "CPU frequency governor", &opt(st, "dev_gov")),
+                sw("p:standby_clean", "Background process limit (Standby)", "Close unused background apps 1 minute after screen off", sysg.get_standby_clean()),
+                val("", "CPU / GPU", &format!("{} · {}", sysg.get_cpu_clock(), sysg.get_gpu_clock())),
+                val("", "Kernel", &sysg.get_kernel()),
+                h("Tools & Boot Modes"),
+                act("act:open_terminal", "Linux Terminal", "Open interactive shell directly", i.get_code_f()),
+                act("act:open_gadgets", "Hardware & Modem Lab (Gadgets)", "Modem AT console, port scanner, hotspot, USB HID, PC Display", i.get_dashboard_f()),
                 act("act:reboot_bl", "Reboot to Fastboot / Bootloader", "Restarts straight into lk2nd fastboot mode", i.get_restart()),
                 act("act:reboot_rec", "Reboot to Recovery", "Restarts into recovery mode", i.get_restart()),
-                h("Updates & Remote"),
+                h("Updates"),
                 sw("ch:test", "Test updates", "New builds first, may have bugs", if st.live { crate::update::channel() == "test" } else { pb(st, "ch_test", false) }),
-                sw("x:remote", "USB repair access", "Lets the Cheip OS developer connect over the USB cable with his key, to fix this phone. From the next start", std::path::Path::new("/var/lib/cheip/remote-on").exists()),
             ])
         }
         "about" => {
@@ -1537,6 +1610,21 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         } else if key == "act:open_gadgets" {
             drop(s);
             ui.global::<Shell>().invoke_open_app("gadgets".into(), 180.0, 260.0, 56.0);
+        } else if key == "act:open_terminal" {
+            drop(s);
+            ui.global::<crate::GadgetsG>().invoke_open_terminal();
+        } else if key == "act:bugreport" {
+            if s.live {
+                toast(&ui, "Capturing bug report to ~/Downloads…");
+                busy_then("act:bugreport", || {
+                    match sys::helper_out(&["bugreport"]) {
+                        Some(p) if !p.trim().is_empty() => Some(format!("Saved bug report: {}", std::path::Path::new(p.trim()).file_name().and_then(|n| n.to_str()).unwrap_or("Downloads"))),
+                        _ => Some("Bug report capture failed".into()),
+                    }
+                });
+            } else {
+                toast(&ui, "Bug report saved to ~/Downloads (demo)");
+            }
         } else if key == "act:open_log" {
             drop(s);
             ui.global::<Shell>().invoke_open_app("log".into(), 180.0, 260.0, 56.0);
@@ -1832,6 +1920,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 if k == "noanim" {
                     crate::controller::set_no_anim_pref(&ui, on);
                     toast(&ui, if on { "Animations removed (0 ms)" } else { "Animations restored" });
+                }
+                if k == "flat" {
+                    ui.global::<Theme>().set_flat(on);
+                    toast(&ui, if on { "Blur shadows disabled (faster GPU)" } else { "Blur shadows enabled" });
+                }
+                if k == "standby_clean" {
+                    ui.global::<Sys>().set_standby_clean(on);
                 }
                 if k == "smart_aod" {
                     ui.global::<Sys>().set_smart_aod(on);

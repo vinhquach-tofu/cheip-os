@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko\n"
+
+msgid "Settings"
+msgstr "설정"
+
+msgid "Network & internet"
+msgstr "네트워크 및 인터넷"
+
+msgid "Connected devices"
+msgstr "연결된 기기"
+
+msgid "Apps"
+msgstr "앱"
+
+msgid "Notifications"
+msgstr "알림"
+
+msgid "Battery"
+msgstr "배터리"
+
+msgid "Storage"
+msgstr "저장공간"
+
+msgid "Sound & vibration"
+msgstr "소리 및 진동"
+
+msgid "Display & touch"
+msgstr "디스플레이 및 터치"
+
+msgid "Wallpaper & home"
+msgstr "배경화면 및 홈"
+
+msgid "Accessibility"
+msgstr "접근성"
+
+msgid "Security & lock screen"
+msgstr "보안 및 잠금 화면"
+
+msgid "Location"
+msgstr "위치"
+
+msgid "Android apps"
+msgstr "Android 앱"
+
+msgid "System"
+msgstr "시스템"
+
+msgid "Languages, time, reset"
+msgstr "언어, 시간, 초기화"
+
+msgid "System update"
+msgstr "시스템 업데이트"
+
+msgid "About "
+msgstr "기기 정보 "
+
+msgid "About phone"
+msgstr "기기 정보"
+
+msgid "Languages"
+msgstr "언어"
+
+msgid "Keyboard"
+msgstr "키보드"
+
+msgid "Date & time"
+msgstr "날짜 및 시간"
+
+msgid "Developer options"
+msgstr "개발자 옵션"
+
+msgid "Reset options"
+msgstr "초기화 옵션"
+
+msgid "Search settings"
+msgstr "설정 검색"
+
+msgid "Changing language…"
+msgstr "언어 변경 중…"
+
+msgid "Use Wi-Fi"
+msgstr "Wi-Fi 사용"
+
+msgid "Connected"
+msgstr "연결됨"
+
+msgid "Connect"
+msgstr "연결"
+
+msgid "Password"
+msgstr "비밀번호"
+
+msgid "Power off"
+msgstr "전원 끄기"
+
+msgid "Restart"
+msgstr "다시 시작"
+
+msgid "Lock"
+msgstr "잠금"
+
+msgid "Cancel"
+msgstr "취소"
+
+msgid "Save"
+msgstr "저장"
+
+msgid "Done"
+msgstr "완료"
+
+msgid "Back"
+msgstr "뒤로"
+
+msgid "Next"
+msgstr "다음"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Copy"
+msgstr "복사"
+
+msgid "Paste"
+msgstr "붙여넣기"
+
+msgid "Cut"
+msgstr "잘라내기"
+
+msgid "Select all"
+msgstr "모두 선택"
+
+msgid "Phone"
+msgstr "전화"
+
+msgid "Messages"
+msgstr "메시지"
+
+msgid "Browser"
+msgstr "브라우저"
+
+msgid "Camera"
+msgstr "카메라"
+
+msgid "Files"
+msgstr "파일"
+
+msgid "Clock"
+msgstr "시계"
+
+msgid "Calendar"
+msgstr "캘린더"
+
+msgid "Notes"
+msgstr "메모"
+
+msgid "Calculator"
+msgstr "계산기"
+
+msgid "Store"
+msgstr "스토어"
+
+msgid "Weather"
+msgstr "날씨"
+
+msgid "Music"
+msgstr "음악"
+
+msgid "Swipe up to unlock"
+msgstr "위로 밀어서 잠금 해제"
+
+msgid "Charging"
+msgstr "충전 중"
+
+msgid "No notifications"
+msgstr "알림 없음"
+
+msgid "Clear all"
+msgstr "모두 지우기"
+
+msgid "Flashlight"
+msgstr "손전등"
+
+msgid "Auto-rotate"
+msgstr "자동 회전"
+
+msgid "Airplane mode"
+msgstr "비행기 모드"
+
+msgid "Dark theme"
+msgstr "다크 테마"
+
+msgid "Battery Saver"
+msgstr "배터리 절약 모드"
+
+msgid "Night Light"
+msgstr "야간 모드"
+
+msgid "Remove animations"
+msgstr "애니메이션 삭제"
+
+msgid "Gadgets & PC Tools"
+msgstr "가젯 및 PC 도구"
+
+msgid "Today"
+msgstr "오늘"
+
+msgid "space"
+msgstr "스페이스"

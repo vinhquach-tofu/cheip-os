@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "Network & internet"
+msgstr "ネットワークとインターネット"
+
+msgid "Connected devices"
+msgstr "接続済みのデバイス"
+
+msgid "Apps"
+msgstr "アプリ"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "Battery"
+msgstr "バッテリー"
+
+msgid "Storage"
+msgstr "ストレージ"
+
+msgid "Sound & vibration"
+msgstr "音とバイブレーション"
+
+msgid "Display & touch"
+msgstr "ディスプレイとタッチ"
+
+msgid "Wallpaper & home"
+msgstr "壁紙とホーム画面"
+
+msgid "Accessibility"
+msgstr "ユーザー補助"
+
+msgid "Security & lock screen"
+msgstr "セキュリティとロック画面"
+
+msgid "Location"
+msgstr "位置情報"
+
+msgid "Android apps"
+msgstr "Androidアプリ"
+
+msgid "System"
+msgstr "システム"
+
+msgid "Languages, time, reset"
+msgstr "言語、時刻、リセット"
+
+msgid "System update"
+msgstr "システムアップデート"
+
+msgid "About "
+msgstr "デバイス情報 "
+
+msgid "About phone"
+msgstr "デバイス情報"
+
+msgid "Languages"
+msgstr "言語"
+
+msgid "Keyboard"
+msgstr "キーボード"
+
+msgid "Date & time"
+msgstr "日付と時刻"
+
+msgid "Developer options"
+msgstr "開発者向けオプション"
+
+msgid "Reset options"
+msgstr "リセット"
+
+msgid "Search settings"
+msgstr "設定を検索"
+
+msgid "Changing language…"
+msgstr "言語を変更中…"
+
+msgid "Use Wi-Fi"
+msgstr "Wi-Fiを使用"
+
+msgid "Connected"
+msgstr "接続済み"
+
+msgid "Connect"
+msgstr "接続"
+
+msgid "Password"
+msgstr "パスワード"
+
+msgid "Power off"
+msgstr "電源を切る"
+
+msgid "Restart"
+msgstr "再起動"
+
+msgid "Lock"
+msgstr "ロック"
+
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "Back"
+msgstr "戻る"
+
+msgid "Next"
+msgstr "次へ"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Copy"
+msgstr "コピー"
+
+msgid "Paste"
+msgstr "貼り付け"
+
+msgid "Cut"
+msgstr "切り取り"
+
+msgid "Select all"
+msgstr "すべて選択"
+
+msgid "Phone"
+msgstr "電話"
+
+msgid "Messages"
+msgstr "メッセージ"
+
+msgid "Browser"
+msgstr "ブラウザ"
+
+msgid "Camera"
+msgstr "カメラ"
+
+msgid "Files"
+msgstr "ファイル"
+
+msgid "Clock"
+msgstr "時計"
+
+msgid "Calendar"
+msgstr "カレンダー"
+
+msgid "Notes"
+msgstr "メモ"
+
+msgid "Calculator"
+msgstr "電卓"
+
+msgid "Store"
+msgstr "ストア"
+
+msgid "Weather"
+msgstr "天気"
+
+msgid "Music"
+msgstr "音楽"
+
+msgid "Swipe up to unlock"
+msgstr "上にスワイプしてロック解除"
+
+msgid "Charging"
+msgstr "充電中"
+
+msgid "No notifications"
+msgstr "通知はありません"
+
+msgid "Clear all"
+msgstr "すべて消去"
+
+msgid "Flashlight"
+msgstr "ライト"
+
+msgid "Auto-rotate"
+msgstr "自動回転"
+
+msgid "Airplane mode"
+msgstr "機内モード"
+
+msgid "Dark theme"
+msgstr "ダークテーマ"
+
+msgid "Battery Saver"
+msgstr "バッテリーセーバー"
+
+msgid "Night Light"
+msgstr "夜間モード"
+
+msgid "Remove animations"
+msgstr "アニメーションを削除"
+
+msgid "Gadgets & PC Tools"
+msgstr "ガジェット＆PCツール"
+
+msgid "Today"
+msgstr "今日"
+
+msgid "space"
+msgstr "スペース"

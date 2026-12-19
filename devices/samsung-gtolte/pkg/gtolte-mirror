@@ -301,14 +301,27 @@ code{{background:#282a2f;padding:2px 6px;border-radius:6px}}
 </body></html>"""
 
 
+def detect_drm_card():
+    """Find the active DRM display card (e.g. /dev/dri/card1 on SM-T295 SDM429)."""
+    import glob
+    for p in sorted(glob.glob("/dev/dri/by-path/*display*-card")):
+        real = os.path.realpath(p)
+        if os.path.exists(real):
+            return real
+    cards = sorted(glob.glob("/dev/dri/card[0-9]*"))
+    return cards[0] if cards else "/dev/dri/card0"
+
+
 def spawn_mjpeg_capture():
     if not shutil.which("ffmpeg"):
         return None
-    # Try DRM kmsgrab first (hardware zero-copy capture), fallback to fbdev if present
+    card = detect_drm_card()
+    # Try DRM kmsgrab first (hardware zero-copy capture on the active card), fallback to fbdev
     cmds = [
         [
             "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-f", "kmsgrab", "-framerate", "15", "-i", "-",
+            "-device", card,
+            "-f", "kmsgrab", "-framerate", "20", "-i", "-",
             "-vf", "hwdownload,format=bgr0,scale=iw*0.75:-2",
             "-f", "mpjpeg", "-q:v", "6", "-boundary_string", "frame", "-",
         ],
@@ -316,7 +329,7 @@ def spawn_mjpeg_capture():
     if os.path.exists("/dev/fb0"):
         cmds.append([
             "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-f", "fbdev", "-framerate", "12", "-i", "/dev/fb0",
+            "-f", "fbdev", "-framerate", "15", "-i", "/dev/fb0",
             "-vf", "scale=iw*0.75:-2",
             "-f", "mpjpeg", "-q:v", "6", "-boundary_string", "frame", "-",
         ])
@@ -432,16 +445,24 @@ def main():
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
-    ports = [int(os.environ.get("CHEIP_MIRROR_PORT", "80")), 8081]
+    # Dedicated port 8081 (avoids colliding with cheip-report httpd on port 80)
+    ports = [int(os.environ.get("CHEIP_MIRROR_PORT", "8081")), 8082, 80]
     srv = None
+    bound_port = None
     for port in ports:
         try:
             srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+            bound_port = port
             break
         except OSError:
             continue
     if srv is None:
-        raise SystemExit("Could not bind mirror HTTP server on port 80 or 8081")
+        raise SystemExit("Could not bind mirror HTTP server on port 8081/8082/80")
+    try:
+        with open("/run/cheip-mirror.port", "w") as pf:
+            pf.write(str(bound_port))
+    except OSError:
+        pass
     srv.serve_forever()
 
 

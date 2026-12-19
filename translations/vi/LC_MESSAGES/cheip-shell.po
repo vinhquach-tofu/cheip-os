@@ -1,0 +1,2426 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+
+msgctxt "Monday"
+msgid "M"
+msgstr "T2"
+
+msgctxt "Tuesday"
+msgid "T"
+msgstr "T3"
+
+msgctxt "Wednesday"
+msgid "W"
+msgstr "T4"
+
+msgctxt "Thursday"
+msgid "T"
+msgstr "T5"
+
+msgctxt "Friday"
+msgid "F"
+msgstr "T6"
+
+msgctxt "Saturday"
+msgid "S"
+msgstr "T7"
+
+msgctxt "Sunday"
+msgid "S"
+msgstr "CN"
+
+msgid "Version "
+msgstr "Phiên bản "
+
+msgid "Version"
+msgstr "Phiên bản"
+
+msgid "Install"
+msgstr "Cài đặt"
+
+msgid "Update"
+msgstr "Cập nhật"
+
+msgid "Updates"
+msgstr "Cập nhật"
+
+msgid "Store page"
+msgstr "Trang Cửa hàng"
+
+msgid "Remove"
+msgstr "Gỡ bỏ"
+
+msgid "Options"
+msgstr "Tùy chọn"
+
+msgid "Credits"
+msgstr "Ghi công"
+
+msgid "Made with the help of {} on GitHub. Thank you!"
+msgstr "Được xây dựng với sự giúp đỡ của {} trên GitHub. Xin cảm ơn!"
+
+msgid "Today"
+msgstr "Hôm nay"
+
+msgid "Yesterday"
+msgstr "Hôm qua"
+
+msgid " event"
+msgstr " sự kiện"
+
+msgid " events"
+msgstr " sự kiện"
+
+msgid "Nothing planned. Tap + to add an event"
+msgstr "Chưa có lịch hẹn. Chạm + để thêm sự kiện"
+
+msgid "Coming up"
+msgstr "Sắp diễn ra"
+
+msgid "New event"
+msgstr "Sự kiện mới"
+
+msgid "Edit event"
+msgstr "Sửa sự kiện"
+
+msgid "Title"
+msgstr "Tiêu đề"
+
+msgid "Time"
+msgstr "Thời gian"
+
+msgid "Date"
+msgstr "Ngày"
+
+msgid "Reminder"
+msgstr "Nhắc nhở"
+
+msgid "Cancel"
+msgstr "Hủy"
+
+msgid "Save"
+msgstr "Lưu"
+
+msgid "Save as"
+msgstr "Lưu thành"
+
+msgid "Save here"
+msgstr "Lưu tại đây"
+
+msgid "Saved"
+msgstr "Đã lưu"
+
+msgid "Done"
+msgstr "Xong"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Back"
+msgstr "Quay lại"
+
+msgid "Next"
+msgstr "Tiếp theo"
+
+msgid "Prev"
+msgstr "Trước"
+
+msgid "Skip"
+msgstr "Bỏ qua"
+
+msgid "Continue"
+msgstr "Tiếp tục"
+
+msgid "Start"
+msgstr "Bắt đầu"
+
+msgid "Stop"
+msgstr "Dừng"
+
+msgid "Reset"
+msgstr "Đặt lại"
+
+msgid "Refresh"
+msgstr "Làm mới"
+
+msgid "Clear"
+msgstr "Xóa"
+
+msgid "Clear all"
+msgstr "Xóa tất cả"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "Open"
+msgstr "Mở"
+
+msgid "Edit"
+msgstr "Chỉnh sửa"
+
+msgid "Add"
+msgstr "Thêm"
+
+msgid "New"
+msgstr "Mới"
+
+msgid "Delete"
+msgstr "Xóa"
+
+msgid "Discard"
+msgstr "Bỏ qua"
+
+msgid "Keep"
+msgstr "Giữ lại"
+
+msgid "Copy"
+msgstr "Sao chép"
+
+msgid "Copy "
+msgstr "Sao chép "
+
+msgid "Copied"
+msgstr "Đã sao chép"
+
+msgid "Cut"
+msgstr "Cắt"
+
+msgid "Paste"
+msgstr "Dán"
+
+msgid "Paste here"
+msgstr "Dán vào đây"
+
+msgid "Move"
+msgstr "Di chuyển"
+
+msgid "Move "
+msgstr "Di chuyển "
+
+msgid "Rename"
+msgstr "Đổi tên"
+
+msgid "Select all"
+msgstr "Chọn tất cả"
+
+msgid "Share"
+msgstr "Chia sẻ"
+
+msgid "Send"
+msgstr "Gửi"
+
+msgid "Send "
+msgstr "Gửi "
+
+msgid "Sending…"
+msgstr "Đang gửi…"
+
+msgid "Sending"
+msgstr "Đang gửi"
+
+msgid "Sent"
+msgstr "Đã gửi"
+
+msgid "Search"
+msgstr "Tìm kiếm"
+
+msgid "Find"
+msgstr "Tìm"
+
+msgid "Replace"
+msgstr "Thay thế"
+
+msgid "Replace with"
+msgstr "Thay bằng"
+
+msgid "Find and replace"
+msgstr "Tìm và thay thế"
+
+msgid "All"
+msgstr "Tất cả"
+
+msgid "On"
+msgstr "Bật"
+
+msgid "Off"
+msgstr "Tắt"
+
+msgid "More"
+msgstr "Thêm"
+
+msgid "Info"
+msgstr "Thông tin"
+
+msgid "Name"
+msgstr "Tên"
+
+msgid "Password"
+msgstr "Mật khẩu"
+
+msgid "Connect"
+msgstr "Kết nối"
+
+msgid "Connected"
+msgstr "Đã kết nối"
+
+msgid "Connecting…"
+msgstr "Đang kết nối…"
+
+msgid "Connecting."
+msgstr "Đang kết nối."
+
+msgid "Loading..."
+msgstr "Đang tải..."
+
+msgid "Loading…"
+msgstr "Đang tải…"
+
+msgid "Checking..."
+msgstr "Đang kiểm tra..."
+
+msgid "Checking…"
+msgstr "Đang kiểm tra…"
+
+msgid "Downloading…"
+msgstr "Đang tải xuống…"
+
+msgid "Downloading"
+msgstr "Đang tải xuống"
+
+msgid "Updating…"
+msgstr "Đang cập nhật…"
+
+msgid "Installing…"
+msgstr "Đang cài đặt…"
+
+msgid "Please wait…"
+msgstr "Vui lòng đợi…"
+
+msgid "Try again"
+msgstr "Thử lại"
+
+msgid "Later"
+msgstr "Để sau"
+
+msgid "Not now"
+msgstr "Không phải lúc này"
+
+msgid "Never"
+msgstr "Không bao giờ"
+
+msgid "Once"
+msgstr "Một lần"
+
+msgid "Every day"
+msgstr "Hằng ngày"
+
+msgid "Weekdays"
+msgstr "Ngày trong tuần"
+
+msgid "Weekends"
+msgstr "Cuối tuần"
+
+msgid "Play"
+msgstr "Phát"
+
+msgid "Playing"
+msgstr "Đang phát"
+
+msgid "Paused"
+msgstr "Tạm dừng"
+
+msgid "Resume"
+msgstr "Tiếp tục"
+
+msgid "Hold"
+msgstr "Giữ"
+
+msgid "On hold"
+msgstr "Đang giữ"
+
+msgid "January"
+msgstr "Tháng 1"
+
+msgid "February"
+msgstr "Tháng 2"
+
+msgid "March"
+msgstr "Tháng 3"
+
+msgid "April"
+msgstr "Tháng 4"
+
+msgid "May"
+msgstr "Tháng 5"
+
+msgid "June"
+msgstr "Tháng 6"
+
+msgid "July"
+msgstr "Tháng 7"
+
+msgid "August"
+msgstr "Tháng 8"
+
+msgid "September"
+msgstr "Tháng 9"
+
+msgid "October"
+msgstr "Tháng 10"
+
+msgid "November"
+msgstr "Tháng 11"
+
+msgid "December"
+msgstr "Tháng 12"
+
+msgid "Monday"
+msgstr "Thứ Hai"
+
+msgid "Tuesday"
+msgstr "Thứ Ba"
+
+msgid "Wednesday"
+msgstr "Thứ Tư"
+
+msgid "Thursday"
+msgstr "Thứ Năm"
+
+msgid "Friday"
+msgstr "Thứ Sáu"
+
+msgid "Saturday"
+msgstr "Thứ Bảy"
+
+msgid "Sunday"
+msgstr "Chủ Nhật"
+
+msgid "Phone"
+msgstr "Điện thoại"
+
+msgid "Messages"
+msgstr "Tin nhắn"
+
+msgid "Browser"
+msgstr "Trình duyệt"
+
+msgid "Camera"
+msgstr "Máy ảnh"
+
+msgid "Files"
+msgstr "Tệp tin"
+
+msgid "Clock"
+msgstr "Đồng hồ"
+
+msgid "Calendar"
+msgstr "Lịch"
+
+msgid "Notes"
+msgstr "Ghi chú"
+
+msgid "Calculator"
+msgstr "Máy tính"
+
+msgid "Settings"
+msgstr "Cài đặt"
+
+msgid "Store"
+msgstr "Cửa hàng"
+
+msgid "Weather"
+msgstr "Thời tiết"
+
+msgid "Music"
+msgstr "Âm nhạc"
+
+msgid "Radio"
+msgstr "Đài phát thanh"
+
+msgid "Radio & Podcasts"
+msgstr "Đài & Podcast"
+
+msgid "Mail"
+msgstr "Thư điện tử"
+
+msgid "Maps"
+msgstr "Bản đồ"
+
+msgid "Remote"
+msgstr "Điều khiển TV"
+
+msgid "Code"
+msgstr "Mã nguồn & Terminal"
+
+msgid "Terminal"
+msgstr "Dòng lệnh (Terminal)"
+
+msgid "Gadgets"
+msgstr "Tiện ích (Gadgets)"
+
+msgid "Log"
+msgstr "Nhật ký hệ thống"
+
+msgid "Contacts"
+msgstr "Danh bạ"
+
+msgid "Recents"
+msgstr "Gần đây"
+
+msgid "Keypad"
+msgstr "Bàn phím số"
+
+msgid "Alarm"
+msgstr "Báo thức"
+
+msgid "Timer"
+msgstr "Hẹn giờ"
+
+msgid "Stopwatch"
+msgstr "Bấm giờ"
+
+msgid "Home"
+msgstr "Màn hình chính"
+
+msgid "Lock"
+msgstr "Khóa màn hình"
+
+msgid "Power"
+msgstr "Nguồn"
+
+msgid "Power off"
+msgstr "Tắt nguồn"
+
+msgid "Restart"
+msgstr "Khởi động lại"
+
+msgid "Restart now"
+msgstr "Khởi động lại ngay"
+
+msgid "Restarting"
+msgstr "Đang khởi động lại"
+
+msgid "Powering off"
+msgstr "Đang tắt nguồn"
+
+msgid "Swipe up to unlock"
+msgstr "Vuốt lên để mở khóa"
+
+msgid "Unlock to see it"
+msgstr "Mở khóa để xem"
+
+msgid "Unlock to open it"
+msgstr "Mở khóa để mở"
+
+msgid "Enter your PIN"
+msgstr "Nhập mã PIN"
+
+msgid "Draw your pattern"
+msgstr "Vẽ hình mở khóa"
+
+msgid "Choose a PIN (4 to 8 digits)"
+msgstr "Chọn mã PIN (4 đến 8 chữ số)"
+
+msgid "Draw a pattern (4 dots or more)"
+msgstr "Vẽ hình mở khóa (từ 4 điểm trở lên)"
+
+msgid "Type it again"
+msgstr "Nhập lại lần nữa"
+
+msgid "Draw it again"
+msgstr "Vẽ lại lần nữa"
+
+msgid "Wrong PIN"
+msgstr "Sai mã PIN"
+
+msgid "Wrong pattern"
+msgstr "Sai hình mở khóa"
+
+msgid "They don't match, try again"
+msgstr "Không khớp, hãy thử lại"
+
+msgid "Charging"
+msgstr "Đang sạc"
+
+msgid "Charging · "
+msgstr "Đang sạc · "
+
+msgid " · Charging"
+msgstr " · Đang sạc"
+
+msgid "Smart AOD · Double-tap to wake"
+msgstr "AOD thông minh · Chạm đúp để mở khóa"
+
+msgid "Double-tap to wake"
+msgstr "Chạm đúp để đánh thức"
+
+msgid "Vol+ & Vol− to unlock"
+msgstr "Nhấn Vol+ & Vol− để mở khóa"
+
+msgid "Tap anywhere to exit StandBy"
+msgstr "Chạm bất kỳ đâu để thoát StandBy"
+
+msgid "White"
+msgstr "Trắng"
+
+msgid "Warm"
+msgstr "Ấm"
+
+msgid "Soft"
+msgstr "Dịu"
+
+msgid "Edit home screen"
+msgstr "Chỉnh sửa màn hình chính"
+
+msgid "Edit tiles"
+msgstr "Sửa ô nhanh"
+
+msgid "Hold and drag to move · tap − to remove"
+msgstr "Nhấn giữ để kéo · chạm − để gỡ"
+
+msgid "Add tiles"
+msgstr "Thêm ô nhanh"
+
+msgid "Every tile is in use"
+msgstr "Đã dùng hết các ô"
+
+msgid "No notifications"
+msgstr "Không có thông báo"
+
+msgid "Notifications"
+msgstr "Thông báo"
+
+msgid "No recent apps"
+msgstr "Không có ứng dụng gần đây"
+
+msgid "App info"
+msgstr "Thông tin ứng dụng"
+
+msgid "Uninstall"
+msgstr "Gỡ cài đặt"
+
+msgid "Uninstall "
+msgstr "Gỡ cài đặt "
+
+msgid "Add to dock"
+msgstr "Thêm vào thanh Dock"
+
+msgid "Remove from dock"
+msgstr "Gỡ khỏi thanh Dock"
+
+msgid "Dock is full"
+msgstr "Thanh Dock đã đầy"
+
+msgid "Delete folder"
+msgstr "Xóa thư mục"
+
+msgid "Let go to put it on the home"
+msgstr "Thả tay để đặt ra màn hình chính"
+
+msgid "Hold an app and drag it out"
+msgstr "Nhấn giữ ứng dụng và kéo ra ngoài"
+
+msgid "Widgets"
+msgstr "Tiện ích (Widget)"
+
+msgid "Widget"
+msgstr "Tiện ích"
+
+msgid "Big clock"
+msgstr "Đồng hồ lớn"
+
+msgid "Clock and three readings"
+msgstr "Đồng hồ và 3 thông số"
+
+msgid "On home"
+msgstr "Trên màn hình chính"
+
+msgid "Next alarm"
+msgstr "Báo thức tiếp theo"
+
+msgid "Next alarm  "
+msgstr "Báo thức kế tiếp  "
+
+msgid "Next event"
+msgstr "Sự kiện kế tiếp"
+
+msgid "Now playing"
+msgstr "Đang phát"
+
+msgid "Nothing playing"
+msgstr "Không có nhạc đang phát"
+
+msgid "No events"
+msgstr "Không có sự kiện"
+
+msgid "No notes"
+msgstr "Chưa có ghi chú"
+
+msgid "None set"
+msgstr "Chưa đặt"
+
+msgid "Customize big clock"
+msgstr "Tùy chỉnh đồng hồ lớn"
+
+msgid "Customize "
+msgstr "Tùy chỉnh "
+
+msgid "Background"
+msgstr "Nền"
+
+msgid "Glass"
+msgstr "Trong mờ"
+
+msgid "Solid"
+msgstr "Đậm"
+
+msgid "Colour"
+msgstr "Màu sắc"
+
+msgid "Clock size"
+msgstr "Cỡ đồng hồ"
+
+msgid "Text size"
+msgstr "Cỡ chữ"
+
+msgid "Shows"
+msgstr "Hiển thị"
+
+msgid "Shows (up to three)"
+msgstr "Hiển thị (tối đa 3 mục)"
+
+msgid "Show the bar"
+msgstr "Hiện thanh mức"
+
+msgid "Show the description"
+msgstr "Hiện mô tả"
+
+msgid "Show the time of the event"
+msgstr "Hiện giờ sự kiện"
+
+msgid "Show the artist"
+msgstr "Hiện nghệ sĩ"
+
+msgid "Show system, Android and swap"
+msgstr "Hiện hệ thống, Android và Swap"
+
+msgid "Four at most: remove one first"
+msgstr "Tối đa 4 tiện ích: hãy gỡ bớt 1 cái"
+
+msgid "Tap + to add, hold to move"
+msgstr "Chạm + để thêm, nhấn giữ để sắp xếp"
+
+msgid "Hold and drag to rearrange"
+msgstr "Nhấn giữ và kéo để sắp xếp lại"
+
+msgid " MB freed"
+msgstr " MB đã giải phóng"
+
+msgid " MB used"
+msgstr " MB đã dùng"
+
+msgid "Swap "
+msgstr "Swap "
+
+msgid "Memory"
+msgstr "Bộ nhớ RAM"
+
+msgid "Battery"
+msgstr "Pin"
+
+msgid "Storage"
+msgstr "Bộ nhớ lưu trữ"
+
+msgid "Built in"
+msgstr "Tích hợp sẵn"
+
+msgid "Killed"
+msgstr "Đã đóng"
+
+msgid "System "
+msgstr "Hệ thống "
+
+msgid "Alarm "
+msgstr "Báo thức "
+
+msgid "Timer paused"
+msgstr "Hẹn giờ tạm dừng"
+
+msgid "Stopwatch  "
+msgstr "Bấm giờ  "
+
+msgid "Check"
+msgstr "Kiểm tra"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Dark theme"
+msgstr "Giao diện tối"
+
+msgid "Flashlight"
+msgstr "Đèn pin"
+
+msgid "Mobile data"
+msgstr "Dữ liệu di động"
+
+msgid "Auto-rotate"
+msgstr "Tự động xoay"
+
+msgid "Airplane mode"
+msgstr "Chế độ máy bay"
+
+msgid "Do Not Disturb"
+msgstr "Không làm phiền"
+
+msgid "Battery Saver"
+msgstr "Tiết kiệm pin"
+
+msgid "Night Light"
+msgstr "Ánh sáng đêm"
+
+msgid "Location"
+msgstr "Vị trí"
+
+msgid "Hotspot"
+msgstr "Điểm phát sóng"
+
+msgid "Android"
+msgstr "Android"
+
+msgid "Auto brightness"
+msgstr "Độ sáng tự động"
+
+msgid "Screen Recorder"
+msgstr "Quay màn hình"
+
+msgid "Stop Recording"
+msgstr "Dừng quay"
+
+msgid "Touch Lock"
+msgstr "Khóa cảm ứng"
+
+msgid "E-Reader Mode"
+msgstr "Chế độ Đọc sách"
+
+msgid "E-Reader: ON"
+msgstr "Đọc sách: BẬT"
+
+msgid "Clean RAM"
+msgstr "Dọn RAM"
+
+msgid "Pick a setting on the left"
+msgstr "Chọn một mục cài đặt bên trái"
+
+msgid "Search settings"
+msgstr "Tìm kiếm cài đặt"
+
+msgid "No settings match \""
+msgstr "Không tìm thấy cài đặt cho \""
+
+msgid "Network & internet"
+msgstr "Mạng và Internet"
+
+msgid "No Wi-Fi hardware found"
+msgstr "Không tìm thấy phần cứng Wi-Fi"
+
+msgid "Wi-Fi, mobile data"
+msgstr "Wi-Fi, dữ liệu di động"
+
+msgid "Wi-Fi off"
+msgstr "Wi-Fi đang tắt"
+
+msgid "Wi-Fi on"
+msgstr "Wi-Fi đang bật"
+
+msgid "Connected devices"
+msgstr "Thiết bị đã kết nối"
+
+msgid "Bluetooth, USB file transfer"
+msgstr "Bluetooth, truyền tệp USB"
+
+msgid "Apps"
+msgstr "Ứng dụng"
+
+msgid "Recent apps, all apps, Android"
+msgstr "Ứng dụng gần đây, tất cả ứng dụng"
+
+msgid "Level not available"
+msgstr "Không có dữ liệu pin"
+
+msgid " used of "
+msgstr " đã dùng trên "
+
+msgid "used of "
+msgstr "đã dùng trên "
+
+msgid "Sound & vibration"
+msgstr "Âm thanh và rung"
+
+msgid "Ring"
+msgstr "Chuông"
+
+msgid "Vibrate"
+msgstr "Rung"
+
+msgid "Silent"
+msgstr "Im lặng"
+
+msgid " · Volume "
+msgstr " · Âm lượng "
+
+msgid "Display & touch"
+msgstr "Hiển thị và cảm ứng"
+
+msgid "Brightness, navigation, screen timeout"
+msgstr "Độ sáng, điều hướng, thời gian chờ"
+
+msgid "Wallpaper & home"
+msgstr "Hình nền và màn hình chính"
+
+msgid "Style, app names, widget, icons"
+msgstr "Giao diện, tên ứng dụng, widget, biểu tượng"
+
+msgid "Accessibility"
+msgstr "Hỗ trợ tiếp cận"
+
+msgid "Remove animations"
+msgstr "Tắt hoạt ảnh"
+
+msgid "Security & lock screen"
+msgstr "Bảo mật và màn hình khóa"
+
+msgid "PIN, pattern, lock screen shortcuts"
+msgstr "Mã PIN, hình vẽ, lối tắt màn hình khóa"
+
+msgid "Security & privacy"
+msgstr "Bảo mật và quyền riêng tư"
+
+msgid "Android apps"
+msgstr "Ứng dụng Android"
+
+msgid "Setting up"
+msgstr "Đang thiết lập"
+
+msgid "Starting"
+msgstr "Đang khởi động"
+
+msgid "Running"
+msgstr "Đang chạy"
+
+msgid "Suspended"
+msgstr "Tạm dừng"
+
+msgid "Suspending"
+msgstr "Đang tạm dừng"
+
+msgid "Not set up"
+msgstr "Chưa thiết lập"
+
+msgid "Set up"
+msgstr "Thiết lập"
+
+msgid "Set up failed"
+msgstr "Thiết lập thất bại"
+
+msgid "Suspend"
+msgstr "Tạm dừng"
+
+msgid "System"
+msgstr "Hệ thống"
+
+msgid "Languages, time, reset"
+msgstr "Ngôn ngữ, ngày giờ, đặt lại"
+
+msgid "System update"
+msgstr "Cập nhật hệ thống"
+
+msgid "Update available: "
+msgstr "Có bản cập nhật mới: "
+
+msgid "About "
+msgstr "Giới thiệu "
+
+msgid "About phone"
+msgstr "Giới thiệu thiết bị"
+
+msgid "About tablet"
+msgstr "Giới thiệu máy tính bảng"
+
+msgid "Changing language…"
+msgstr "Đang chuyển ngôn ngữ…"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Use Wi-Fi"
+msgstr "Bật Wi-Fi"
+
+msgid "Wi-Fi is off"
+msgstr "Wi-Fi đang tắt"
+
+msgid "Looking for networks"
+msgstr "Đang tìm mạng Wi-Fi"
+
+msgid "Available networks"
+msgstr "Mạng hiện có"
+
+msgid "Restart the Wi-Fi chip"
+msgstr "Khởi động lại chip Wi-Fi"
+
+msgid "It is not answering: no networks can be found"
+msgstr "Chip không phản hồi: không tìm được mạng"
+
+msgid "Use data over the mobile network"
+msgstr "Dùng mạng dữ liệu di động"
+
+msgid "Needs a modem driver"
+msgstr "Cần trình điều khiển modem"
+
+msgid "Turns off all radios"
+msgstr "Tắt mọi kết nối không dây"
+
+msgid "Needs mobile data and tethering support"
+msgstr "Cần dữ liệu di động và hỗ trợ phát sóng"
+
+msgid "SIM"
+msgstr "Thẻ SIM"
+
+msgid "Carrier"
+msgstr "Nhà mạng"
+
+msgid "No SIM card found"
+msgstr "Không tìm thấy thẻ SIM"
+
+msgid "Signal"
+msgstr "Sóng di động"
+
+msgid "No signal"
+msgstr "Không có sóng"
+
+msgid "Headphones, speakers and cars"
+msgstr "Tai nghe, loa và thiết bị khác"
+
+msgid "Paired devices"
+msgstr "Thiết bị đã ghép nối"
+
+msgid "No paired devices"
+msgstr "Chưa có thiết bị đã ghép nối"
+
+msgid "Forget a device"
+msgstr "Quên thiết bị"
+
+msgid "Available devices"
+msgstr "Thiết bị khả dụng"
+
+msgid "Searching…"
+msgstr "Đang tìm kiếm…"
+
+msgid "Pair new device"
+msgstr "Ghép nối thiết bị mới"
+
+msgid "Put the device in pairing mode first"
+msgstr "Hãy bật chế độ ghép nối trên thiết bị trước"
+
+msgid "USB"
+msgstr "Kết nối USB"
+
+msgid "File transfer"
+msgstr "Truyền tệp tin (MTP)"
+
+msgid "Your folders on the computer, over the cable"
+msgstr "Xem thư mục máy trên máy tính qua cáp USB"
+
+msgid "   Volume"
+msgstr "   Âm lượng"
+
+msgid "Volume"
+msgstr "Âm lượng"
+
+msgid "Ring and notifications"
+msgstr "Chuông và thông báo"
+
+msgid "Music, videos and apps"
+msgstr "Nhạc, video và ứng dụng"
+
+msgid "Alarms and timers"
+msgstr "Báo thức và hẹn giờ"
+
+msgid "   Alarm sound"
+msgstr "   Âm báo thức"
+
+msgid "   Phone ringtone"
+msgstr "   Nhạc chuông"
+
+msgid "   Notification sound"
+msgstr "   Âm thông báo"
+
+msgid "Vibrate when ringing"
+msgstr "Rung khi đổ chuông"
+
+msgid "Also vibrate for calls"
+msgstr "Rung kèm chuông khi có cuộc gọi"
+
+msgid "Charging sound"
+msgstr "Âm thanh sạc"
+
+msgid "When you plug in the charger"
+msgstr "Phát âm khi cắm sạc"
+
+msgid "Low battery alert"
+msgstr "Cảnh báo pin yếu"
+
+msgid "A sound with the low battery warning"
+msgstr "Phát âm thanh khi pin yếu"
+
+msgid "Screen lock sound"
+msgstr "Âm khóa màn hình"
+
+msgid "Power key on and off"
+msgstr "Phát âm khi bật/tắt màn hình"
+
+msgid "Touch vibration"
+msgstr "Rung khi chạm"
+
+msgid "A light buzz on buttons and switches"
+msgstr "Rung nhẹ khi nhấn nút và công tắc"
+
+msgid "Keyboard"
+msgstr "Bàn phím"
+
+msgid "   Typing"
+msgstr "   Nhập liệu"
+
+msgid "   Smart input & switching"
+msgstr "   Nhập liệu & chuyển ngôn ngữ thông minh"
+
+msgid "Smart auto-switch with system language"
+msgstr "Tự đổi bàn phím theo ngôn ngữ máy"
+
+msgid "Automatically switch keyboard when system language changes; swipe spacebar or tap Globe to switch anytime"
+msgstr "Tự chuyển bộ gõ khi đổi ngôn ngữ hệ thống; vuốt phím Cách hoặc nhấn Quả cầu để đổi nhanh bất cứ lúc nào"
+
+msgid "   Download & enable keyboard languages"
+msgstr "   Tải và bật ngôn ngữ bàn phím"
+
+msgid " · Active"
+msgstr " · Đang dùng"
+
+msgid "   Quick switch active keyboard"
+msgstr "   Chọn nhanh bàn phím đang dùng"
+
+msgid "Choose keyboard language (swipe spacebar to switch)"
+msgstr "Chọn ngôn ngữ bàn phím (vuốt phím Cách để chuyển nhanh)"
+
+msgid "Vibrate on keypress"
+msgstr "Rung khi bấm phím"
+
+msgid "A light tick on every key"
+msgstr "Rung nhẹ mỗi lần gõ phím"
+
+msgid "Popup on keypress"
+msgstr "Phóng to chữ khi bấm"
+
+msgid "Show the letter above your finger"
+msgstr "Hiện ký tự nổi phía trên ngón tay"
+
+msgid "Clipboard"
+msgstr "Khay nhớ tạm"
+
+msgid "space"
+msgstr "Cách"
+
+msgid "Vibration, key popup"
+msgstr "Ngôn ngữ gõ, rung phím, phóng to chữ"
+
+msgid "   Brightness"
+msgstr "   Độ sáng"
+
+msgid "Brightness"
+msgstr "Độ sáng"
+
+msgid "Adaptive brightness"
+msgstr "Độ sáng tự động"
+
+msgid "Follows the light around you"
+msgstr "Tự điều chỉnh theo ánh sáng xung quanh"
+
+msgid "Bright by day, dim at night"
+msgstr "Sáng ban ngày, dịu vào ban đêm"
+
+msgid "   Rotation"
+msgstr "   Xoay màn hình"
+
+msgid "Auto-rotate screen"
+msgstr "Tự động xoay màn hình"
+
+msgid "Apps turn with the "
+msgstr "Ứng dụng xoay theo "
+
+msgid ", the home stays upright"
+msgstr ", màn hình chính giữ thẳng"
+
+msgid "Apps turn with the phone, the home stays upright"
+msgstr "Ứng dụng xoay theo máy, màn hình chính giữ thẳng"
+
+msgid "Needs a sensor driver"
+msgstr "Cần trình điều khiển cảm biến"
+
+msgid "Smart floating rotate button"
+msgstr "Nút xoay nổi thông minh"
+
+msgid "Shows a 3s rotate corner button when Auto-rotate is off"
+msgstr "Hiện nút xoay góc màn hình trong 3 giây khi tắt tự động xoay"
+
+msgid "   Double-tap & Pocket Mode"
+msgstr "   Chạm đúp & Chế độ bỏ túi"
+
+msgid "Double-tap to turn off screen"
+msgstr "Chạm đúp để tắt màn hình"
+
+msgid "Tap twice on the status bar, empty home, or lock screen"
+msgstr "Chạm 2 lần vào thanh trạng thái, chỗ trống màn hình chính hoặc màn hình khóa"
+
+msgid "Double-tap to wake lock screen"
+msgstr "Chạm đúp để sáng màn hình khóa"
+
+msgid "Tap twice on the off screen to wake onto Lock screen"
+msgstr "Chạm 2 lần khi màn hình tắt để hiện màn hình khóa"
+
+msgid "Smart Always-On Display (AOD)"
+msgstr "Màn hình luôn bật thông minh (AOD)"
+
+msgid "Dim clock & alerts on tap/lock (15s on battery, stays on while charging)"
+msgstr "Hiện đồng hồ & thông báo mờ (tắt sau 15 giây dùng pin, sáng liên tục khi sạc)"
+
+msgid "Smart pocket mode"
+msgstr "Chế độ chống chạm nhầm bỏ túi"
+
+msgid "Uses proximity sensor to pause AOD & block accidental wake"
+msgstr "Dùng cảm biến tiệm cận tắt AOD và chặn sáng màn hình khi bị che"
+
+msgid "   StandBy & Bedtime"
+msgstr "   StandBy & Giờ đi ngủ"
+
+msgid "StandBy desk clock"
+msgstr "Đồng hồ để bàn StandBy"
+
+msgid "Large clock, weather & media when charging in landscape"
+msgstr "Đồng hồ lớn, thời tiết & nhạc khi sạc xoay ngang"
+
+msgid "Digital photo frame in StandBy"
+msgstr "Khung ảnh kỹ thuật số trong StandBy"
+
+msgid "Cycle photos from ~/Pictures during StandBy"
+msgstr "Trình chiếu ảnh trong ~/Pictures khi ở chế độ StandBy"
+
+msgid "Bedtime routine (23:00–07:00)"
+msgstr "Lịch đi ngủ (23:00–07:00)"
+
+msgid "Auto Night Light, gentle dim & Cool profile at night"
+msgstr "Tự bật lọc ánh sáng xanh, giảm sáng và làm mát ban đêm"
+
+msgid "   Night Light"
+msgstr "   Ánh sáng đêm"
+
+msgid "Use Night Light"
+msgstr "Dùng Ánh sáng đêm"
+
+msgid "Tints the screen amber, easier on the eyes"
+msgstr "Lọc ánh sáng xanh màu ấm, dễ chịu cho mắt"
+
+msgid "Tints the screen amber, easier on the eyes at night"
+msgstr "Lọc ánh sáng xanh màu ấm vào ban đêm"
+
+msgid "Night Light settings"
+msgstr "Cài đặt Ánh sáng đêm"
+
+msgid "Intensity and schedule"
+msgstr "Cường độ và lịch bật tắt"
+
+msgid "Intensity"
+msgstr "Cường độ"
+
+msgid "Schedule"
+msgstr "Lịch trình"
+
+msgid "Turn on by itself"
+msgstr "Tự động bật"
+
+msgid "Sunset and sunrise where the Weather app shows you"
+msgstr "Theo hoàng hôn và bình minh tại vị trí Thời tiết"
+
+msgid "   System navigation"
+msgstr "   Điều hướng hệ thống"
+
+msgid "System navigation"
+msgstr "Điều hướng hệ thống"
+
+msgid "3-button navigation"
+msgstr "Điều hướng 3 nút"
+
+msgid "Gesture navigation"
+msgstr "Điều hướng cử chỉ"
+
+msgid "3-button or gesture navigation"
+msgstr "3 nút hoặc cử chỉ vuốt"
+
+msgid "Gestures"
+msgstr "Cử chỉ"
+
+msgid "What pressing power twice opens"
+msgstr "Chọn ứng dụng khi nhấn đúp nút nguồn"
+
+msgid "   Display size"
+msgstr "   Kích thước hiển thị"
+
+msgid "Small"
+msgstr "Nhỏ"
+
+msgid "Default"
+msgstr "Mặc định"
+
+msgid "Large"
+msgstr "Lớn"
+
+msgid "Makes everything on the screen smaller or larger"
+msgstr "Thu nhỏ hoặc phóng to toàn bộ giao diện"
+
+msgid "   Screen timeout"
+msgstr "   Thời gian sáng màn hình"
+
+msgid "Screen timeout"
+msgstr "Thời gian sáng màn hình"
+
+msgid "Turn the screen off after a while"
+msgstr "Tự tắt màn hình sau một khoảng không dùng"
+
+msgid "   Frame rate"
+msgstr "   Tốc độ khung hình (FPS)"
+
+msgid "Frame rate"
+msgstr "Tốc độ khung hình"
+
+msgid "Dynamic, 30 or 60 fps (more on faster screens)"
+msgstr "Linh hoạt, 30 hoặc 60 fps"
+
+msgid "Battery Saver on"
+msgstr "Đang bật Tiết kiệm pin"
+
+msgid "On battery"
+msgstr "Đang dùng pin"
+
+msgid "   Since last charge"
+msgstr "   Từ lần sạc gần nhất"
+
+msgid "Use the "
+msgstr "Hãy dùng "
+
+msgid " on battery for a while to see the apps here"
+msgstr " bằng pin một lúc để xem thống kê ứng dụng"
+
+msgid "   Battery Saver"
+msgstr "   Tiết kiệm pin"
+
+msgid "slower graphics"
+msgstr "giảm xung đồ họa"
+
+msgid "slower graphics, until you turn it off"
+msgstr "giảm xung đồ họa cho đến khi tắt"
+
+msgid "Turn on automatically"
+msgstr "Tự động bật"
+
+msgid "At "
+msgstr "Ở mức "
+
+msgid "%, off again on the charger"
+msgstr "%, tự tắt khi cắm sạc"
+
+msgid "   Battery Protection"
+msgstr "   Bảo vệ pin"
+
+msgid "Charge limit protection"
+msgstr "Giới hạn mức sạc pin"
+
+msgid "Charges to 100%"
+msgstr "Sạc đầy 100%"
+
+msgid "Stops charging at "
+msgstr "Ngắt sạc ở mức "
+
+msgid "% to protect battery lifespan"
+msgstr "% để kéo dài tuổi thọ pin"
+
+msgid "Off (100%)"
+msgstr "Tắt (100%)"
+
+msgid "   Status bar"
+msgstr "   Thanh trạng thái"
+
+msgid "Show battery percentage"
+msgstr "Hiển thị phần trăm pin"
+
+msgid "Show battery level next to the status bar icon"
+msgstr "Hiện số % pin cạnh biểu tượng pin trên thanh trạng thái"
+
+msgid "   Alerts"
+msgstr "   Cảnh báo"
+
+msgid "Low battery warning"
+msgstr "Cảnh báo pin yếu"
+
+msgid "A notification at "
+msgstr "Thông báo khi còn "
+
+msgid "   Standby"
+msgstr "   Chế độ chờ (Standby)"
+
+msgid "Close apps in standby"
+msgstr "Đóng ứng dụng khi ở chế độ chờ"
+
+msgid "A minute after the screen goes off"
+msgstr "Sau khi tắt màn hình 1 phút"
+
+msgid "Keep running"
+msgstr "Giữ chạy nền"
+
+msgid "Keep running in standby"
+msgstr "Giữ chạy nền khi tắt màn hình"
+
+msgid "The others close a minute after the screen goes off"
+msgstr "Các ứng dụng khác sẽ tự đóng sau 1 phút tắt màn hình"
+
+msgid "  ·  always"
+msgstr "  ·  luôn giữ"
+
+msgid "   Battery health"
+msgstr "   Tình trạng pin"
+
+msgid "Health"
+msgstr "Sức khỏe pin"
+
+msgid "Charge cycles"
+msgstr "Chu kỳ sạc"
+
+msgid "   What uses the space"
+msgstr "   Chi tiết dung lượng sử dụng"
+
+msgid "Measuring apps and files"
+msgstr "Đang đo dung lượng ứng dụng và tệp tin"
+
+msgid "   Memory"
+msgstr "   Bộ nhớ RAM"
+
+msgid "Memory (RAM)"
+msgstr "Bộ nhớ (RAM)"
+
+msgid "Auto-hibernate idle Android"
+msgstr "Tự ngủ đông Android khi rảnh"
+
+msgid "Stops Waydroid container 3 minutes after closing all Android apps to reclaim RAM back to ~180 MB"
+msgstr "Dừng Waydroid sau 3 phút đóng hết app Android để thu hồi RAM"
+
+msgid "   Home screen"
+msgstr "   Màn hình chính"
+
+msgid "App names"
+msgstr "Hiện tên ứng dụng"
+
+msgid "Show the name under each app"
+msgstr "Hiển thị tên bên dưới biểu tượng ứng dụng"
+
+msgid "Home widgets"
+msgstr "Tiện ích màn hình chính"
+
+msgid "Hold an empty spot on the home to add or move them"
+msgstr "Nhấn giữ khoảng trống trên màn hình chính để thêm hoặc di chuyển"
+
+msgid "Home grid"
+msgstr "Lưới màn hình chính"
+
+msgid "Icon size"
+msgstr "Kích cỡ biểu tượng"
+
+msgid "   Wallpaper"
+msgstr "   Hình nền"
+
+msgid "   Custom photos (Home & Lock screen)"
+msgstr "   Ảnh tùy chỉnh (Màn hình chính & Màn hình khóa)"
+
+msgid "Home: "
+msgstr "Màn hình chính: "
+
+msgid "Built-in"
+msgstr "Mặc định hệ thống"
+
+msgid "Lock screen: "
+msgstr "Màn hình khóa: "
+
+msgid "Same as Home"
+msgstr "Giống màn hình chính"
+
+msgid "Reset Home"
+msgstr "Đặt lại Màn chính"
+
+msgid "Reset Lock"
+msgstr "Đặt lại Màn khóa"
+
+msgid "Pick any photo from Pictures, Downloads or DCIM"
+msgstr "Chọn ảnh bất kỳ từ Pictures, Downloads hoặc DCIM"
+
+msgid "No photos found yet — save images in Pictures or Downloads, then tap Refresh"
+msgstr "Chưa có ảnh — hãy lưu ảnh vào Pictures hoặc Downloads rồi chạm Làm mới"
+
+msgid "   Color palette"
+msgstr "   Bảng màu"
+
+msgid "   Color style"
+msgstr "   Phong cách màu"
+
+msgid "AMOLED black"
+msgstr "Đen tuyền AMOLED"
+
+msgid "Black everywhere, wallpaper included, with Lumia colours"
+msgstr "Nền đen toàn bộ kèm màu nhấn nổi bật"
+
+msgid "   Theme"
+msgstr "   Chủ đề sáng / tối"
+
+msgid "   Icon shape"
+msgstr "   Hình dáng biểu tượng"
+
+msgid "   Icon pack"
+msgstr "   Gói biểu tượng"
+
+msgid "Languages"
+msgstr "Ngôn ngữ"
+
+msgid "Date & time"
+msgstr "Ngày và giờ"
+
+msgid "Time zone"
+msgstr "Múi giờ"
+
+msgid "Set time automatically"
+msgstr "Đặt giờ tự động"
+
+msgid "From the internet, when there is a connection"
+msgstr "Đồng bộ qua mạng khi có kết nối"
+
+msgid "Set date and time"
+msgstr "Đặt ngày và giờ"
+
+msgid "Use 24-hour format"
+msgstr "Dùng định dạng 24 giờ"
+
+msgid "Reset options"
+msgstr "Tùy chọn đặt lại"
+
+msgid "Reset Wi-Fi, mobile & Bluetooth"
+msgstr "Đặt lại Wi-Fi, di động và Bluetooth"
+
+msgid "Forget saved networks and paired devices"
+msgstr "Quên tất cả mạng Wi-Fi và thiết bị Bluetooth đã lưu"
+
+msgid "Reset app preferences"
+msgstr "Đặt lại tùy chọn ứng dụng"
+
+msgid "Settings go back to their defaults, some after a restart. The screen lock stays"
+msgstr "Khôi phục cài đặt về mặc định (giữ nguyên khóa màn hình)"
+
+msgid "Erase all data"
+msgstr "Xóa toàn bộ dữ liệu"
+
+msgid "Developer options"
+msgstr "Tùy chọn nhà phát triển"
+
+msgid "Frame rate, test updates"
+msgstr "Tốc độ khung hình, gỡ lỗi, hiệu năng, GPU"
+
+msgid "Memory & Diagnostics"
+msgstr "Bộ nhớ & Chẩn đoán"
+
+msgid "Running memory (RAM)"
+msgstr "Bộ nhớ đang chạy (RAM)"
+
+msgid "Take bug report"
+msgstr "Tạo báo cáo lỗi (Bug report)"
+
+msgid "Save full logs, kernel dmesg & hardware stats to ~/Downloads"
+msgstr "Lưu toàn bộ nhật ký hệ thống, dmesg & phần cứng vào ~/Downloads"
+
+msgid "System log & live diagnostics"
+msgstr "Nhật ký hệ thống & chẩn đoán trực tiếp"
+
+msgid "Battery, GPU, Wi-Fi, USB and kernel logs"
+msgstr "Nhật ký Pin, GPU, Wi-Fi, USB và nhân Linux"
+
+msgid "Debugging & USB"
+msgstr "Gỡ lỗi & Kết nối USB"
+
+msgid "USB debugging (SSH / NCM)"
+msgstr "Gỡ lỗi USB (SSH / NCM)"
+
+msgid "Stay awake"
+msgstr "Luôn giữ màn hình sáng"
+
+msgid "Screen never sleeps while active"
+msgstr "Không tự tắt màn hình khi đang bật"
+
+msgid "Default USB configuration"
+msgstr "Cấu hình USB mặc định"
+
+msgid "USB repair access"
+msgstr "Truy cập sửa chữa qua USB"
+
+msgid "Lets the Cheip OS developer connect over USB on next boot"
+msgstr "Cho phép kết nối sửa lỗi qua cáp USB ở lần khởi động sau"
+
+msgid "Drawing & GPU Acceleration"
+msgstr "Vẽ giao diện & Tăng tốc GPU"
+
+msgid "Window & transition animation scale"
+msgstr "Tỷ lệ hoạt ảnh cửa sổ & chuyển cảnh"
+
+msgid "Animation scale"
+msgstr "Tỷ lệ hoạt ảnh"
+
+msgid "Remove all animations"
+msgstr "Tắt toàn bộ hoạt ảnh (0 ms)"
+
+msgid "Instant 0 ms transitions and skip snapshot stalls"
+msgstr "Chuyển cảnh tức thì 0 ms và bỏ khựng ảnh xem trước"
+
+msgid "Disable blur shadows (Adreno GPU boost)"
+msgstr "Tắt bóng mờ (tăng tốc GPU Adreno)"
+
+msgid "Avoids multi-pass FBO blurs for smoother 60 fps"
+msgstr "Tránh xử lý làm mờ nặng để giữ mượt 60 fps"
+
+msgid "Show refresh rate & FPS overlay"
+msgstr "Hiện tốc độ làm tươi & FPS"
+
+msgid "Show frame rate"
+msgstr "Hiện tốc độ khung hình (FPS)"
+
+msgid "Live Skia/GPU frame rate and CPU frame time"
+msgstr "Hiển thị FPS thực tế và thời gian xử lý CPU/GPU"
+
+msgid "Display size & frame rate"
+msgstr "Cỡ hiển thị & Tần số quét"
+
+msgid "DPI scaling, 60 fps lock, Smart AOD"
+msgstr "Tỷ lệ DPI, khóa 60 fps, AOD thông minh"
+
+msgid "Simulate color space (Monochrome)"
+msgstr "Mô phỏng không gian màu (Đen trắng)"
+
+msgid "Reading grayscale filter"
+msgstr "Bộ lọc đơn sắc bảo vệ mắt"
+
+msgid "Force Dark theme"
+msgstr "Bắt buộc giao diện Tối"
+
+msgid "Dark surface palette across shell"
+msgstr "Áp dụng nền tối toàn hệ thống"
+
+msgid "Hardware, CPU & Background Limits"
+msgstr "Phần cứng, CPU & Giới hạn nền"
+
+msgid "Performance & thermal profile"
+msgstr "Chế độ hiệu năng & nhiệt độ"
+
+msgid "Performance profile"
+msgstr "Chế độ hiệu năng"
+
+msgid "CPU frequency governor"
+msgstr "Bộ điều tốc CPU (Governor)"
+
+msgid "CPU governor"
+msgstr "Bộ điều tốc CPU"
+
+msgid "Background process limit (Standby)"
+msgstr "Giới hạn tiến trình nền (Standby)"
+
+msgid "Close unused background apps 1 minute after screen off"
+msgstr "Tự đóng ứng dụng nền sau 1 phút tắt màn hình"
+
+msgid "Tools & Boot Modes"
+msgstr "Công cụ & Chế độ khởi động"
+
+msgid "Linux Terminal"
+msgstr "Cửa sổ lệnh Linux (Terminal)"
+
+msgid "Open interactive shell directly"
+msgstr "Mở thẳng trình dòng lệnh bash/sh"
+
+msgid "Hardware & Modem Lab (Gadgets)"
+msgstr "Phòng Lab Phần cứng & Modem (Gadgets)"
+
+msgid "Modem AT console, port scanner, hotspot, USB HID, PC Display"
+msgstr "Lệnh AT modem, quét cổng, phát Wi-Fi, USB HID, Màn hình phụ PC"
+
+msgid "Reboot to Fastboot / Bootloader"
+msgstr "Khởi động vào Fastboot / Bootloader"
+
+msgid "Restarts straight into lk2nd fastboot mode"
+msgstr "Vào thẳng chế độ fastboot lk2nd"
+
+msgid "Reboot to Recovery"
+msgstr "Khởi động vào Recovery"
+
+msgid "Restarts into recovery mode"
+msgstr "Khởi động lại vào chế độ khôi phục"
+
+msgid "Test updates"
+msgstr "Bản cập nhật thử nghiệm"
+
+msgid "New builds first, may have bugs"
+msgstr "Nhận bản build mới sớm nhất, có thể còn lỗi"
+
+msgid "This device"
+msgstr "Thiết bị này"
+
+msgid "Device name"
+msgstr "Tên thiết bị"
+
+msgid "Model"
+msgstr "Kiểu máy"
+
+msgid "Processor"
+msgstr "Bộ xử lý"
+
+msgid "Cores"
+msgstr "Nhân CPU"
+
+msgid "Graphics"
+msgstr "Đồ họa (GPU)"
+
+msgid "Performance"
+msgstr "Hiệu năng"
+
+msgid "Deep sleep"
+msgstr "Ngủ sâu (Deep sleep)"
+
+msgid "Sleep with the screen off"
+msgstr "Tiết kiệm tối đa khi tắt màn hình"
+
+msgid "Much longer battery. Messages and notifications arrive when the phone wakes up"
+msgstr "Pin chờ lâu hơn nhiều. Tin nhắn và thông báo sẽ nhận khi bật màn hình"
+
+msgid "Screen"
+msgstr "Màn hình"
+
+msgid "Software"
+msgstr "Phần mềm"
+
+msgid "Cheip OS version"
+msgstr "Phiên bản Cheip OS"
+
+msgid "Kernel"
+msgstr "Nhân Linux (Kernel)"
+
+msgid "Build number"
+msgstr "Số bản dựng"
+
+msgid "Download and install"
+msgstr "Tải xuống và cài đặt"
+
+msgid "Check for update"
+msgstr "Kiểm tra bản cập nhật"
+
+msgid "Permissions"
+msgstr "Quyền ứng dụng"
+
+msgid "      Permissions"
+msgstr "      Quyền ứng dụng"
+
+msgid "Microphone"
+msgstr "Micrô"
+
+msgid "Device unlock"
+msgstr "Mở khóa thiết bị"
+
+msgid "Lock screen"
+msgstr "Màn hình khóa"
+
+msgid "Screen lock"
+msgstr "Khóa màn hình"
+
+msgid "Swipe"
+msgstr "Vuốt"
+
+msgid "PIN"
+msgstr "Mã PIN"
+
+msgid "Pattern"
+msgstr "Hình vẽ"
+
+msgid "Left shortcut"
+msgstr "Lối tắt bên trái"
+
+msgid "Right shortcut"
+msgstr "Lối tắt bên phải"
+
+msgid "On the lock screen"
+msgstr "Trên màn hình khóa"
+
+msgid "Saved passwords"
+msgstr "Mật khẩu đã lưu"
+
+msgid "Privacy"
+msgstr "Quyền riêng tư"
+
+msgid "No account, no ads, no tracking: nothing about you leaves the phone"
+msgstr "Không tài khoản, không quảng cáo, không theo dõi"
+
+msgid "Use location"
+msgstr "Bật dịch vụ vị trí"
+
+msgid "Instant transitions, smoother on this phone"
+msgstr "Chuyển cảnh tức thì 0 ms, mượt hơn trên máy này"
+
+msgid "Press power twice"
+msgstr "Nhấn đúp nút nguồn"
+
+msgid "Quick actions"
+msgstr "Thao tác nhanh"
+
+msgid "Android Lite Studio"
+msgstr "Android Lite Studio"
+
+msgid "Hardware & Modem Lab"
+msgstr "Phòng Lab Phần cứng & Modem"
+
+msgid "Gadgets & PC Tools"
+msgstr "Tiện ích & Công cụ PC"
+
+msgid "USB HID PC Mode"
+msgstr "Chế độ USB HID cho PC"
+
+msgid "Macro Deck"
+msgstr "Bàn phím Macro"
+
+msgid "Numpad"
+msgstr "Bàn phím số"
+
+msgid "Touchpad"
+msgstr "Bàn di chuột"
+
+msgid "Touchpad Surface · Slide to move cursor, tap to click"
+msgstr "Bề mặt Touchpad · Vuốt để di chuột, chạm để nhấn"
+
+msgid "Left Click"
+msgstr "Chuột trái"
+
+msgid "Scroll Up"
+msgstr "Cuộn lên"
+
+msgid "Scroll Dn"
+msgstr "Cuộn xuống"
+
+msgid "Right Click"
+msgstr "Chuột phải"
+
+msgid "Secondary Monitor (PC → Tab 60 FPS)"
+msgstr "Màn hình phụ (PC → Tab 60 FPS)"
+
+msgid "Start 60 FPS"
+msgstr "Bật nhận 60 FPS"
+
+msgid "How to use on Windows / Linux PC:"
+msgstr "Cách dùng cực nhanh trên PC Windows / Linux:"
+
+msgid "1. Plug USB cable (or same Wi-Fi) & tap 'PC Installer Hub' below"
+msgstr "1. Cắm cáp USB (hoặc chung Wi-Fi) và bấm 'Mở trang tải PC' bên dưới"
+
+msgid "2. Open http://172.16.42.1:8081/pc on PC → download Windows/Linux script"
+msgstr "2. Mở http://172.16.42.1:8081/pc trên PC → tải script Windows/Linux"
+
+msgid "3. Tap 'Start 60 FPS' above & run script on PC (keeps ADB/SSH intact)"
+msgstr "3. Bấm 'Bật nhận 60 FPS' ở trên rồi chạy script trên PC (giữ nguyên SSH/ADB)"
+
+msgid "PC Installer Hub (:8081/pc)"
+msgstr "Mở trang tải PC (:8081/pc)"
+
+msgid "Copy Link"
+msgstr "Chép link"
+
+msgid "Web View"
+msgstr "Mở Web"
+
+msgid "Remote Control Tab from PC (Tab → PC)"
+msgstr "Điều khiển Tab từ PC (Tab → PC)"
+
+msgid "Off (0 MB RAM) · View & control Tab in PC browser (no PC app needed)"
+msgstr "Đang tắt (0 MB RAM) · Xem & điều khiển Tab ngay trên trình duyệt PC"
+
+msgid "Copy USB Mirror URL"
+msgstr "Chép link USB Mirror"
+
+msgid "Copy Wi-Fi URL"
+msgstr "Chép link Wi-Fi"
+
+msgid "Wi-Fi Web File Drop"
+msgstr "Gửi tệp qua Wi-Fi (Web Drop)"
+
+msgid "Off (0 MB RAM) · Send & receive files in any PC/phone browser"
+msgstr "Đang tắt (0 MB RAM) · Gửi & nhận tệp qua trình duyệt PC/điện thoại"
+
+msgid "Copy :8080 Link"
+msgstr "Chép link :8080"
+
+msgid "USB Wi-Fi / 4G Tethering"
+msgstr "Chia sẻ mạng USB sang PC"
+
+msgid "Share tablet internet to PC over USB cable (keeps SSH)"
+msgstr "Phát mạng Wi-Fi/4G từ Tab sang PC qua cáp USB (giữ nguyên SSH)"
+
+msgid "PC Sensor Panel"
+msgstr "Bảng theo dõi thông số PC"
+
+msgid "Live"
+msgstr "Trực tiếp"
+
+msgid "Waiting on :8080/api/pc-push"
+msgstr "Đang chờ PC gửi qua :8080/api/pc-push"
+
+msgid "PC Media Remote · "
+msgstr "Điều khiển nhạc PC · "
+
+msgid "4G LTE Wi-Fi Hotspot Router"
+msgstr "Bộ phát Wi-Fi Hotspot từ 4G LTE"
+
+msgid "LAN Open Port Scanner (18 TCP Ports)"
+msgstr "Quét cổng TCP mở trong mạng LAN (18 cổng)"
+
+msgid "Scanning…"
+msgstr "Đang quét…"
+
+msgid "Scan Ports"
+msgstr "Quét cổng"
+
+msgid "Wake-on-LAN (1-Tap Wake PC)"
+msgstr "Wake-on-LAN (Bật PC từ xa 1 chạm)"
+
+msgid "Wake PC"
+msgstr "Bật PC"
+
+msgid "Ping Host / Latency Check"
+msgstr "Kiểm tra Ping / Độ trễ mạng"
+
+msgid "Current Wi-Fi Credentials"
+msgstr "Mật khẩu Wi-Fi đang kết nối"
+
+msgid "Show & Copy"
+msgstr "Xem & Sao chép"
+
+msgid "Wi-Fi Channel & Signal Analyzer"
+msgstr "Phân tích kênh & cường độ sóng Wi-Fi"
+
+msgid "Analyze"
+msgstr "Phân tích"
+
+msgid "Home LAN Device Scanner"
+msgstr "Quét thiết bị trong mạng LAN"
+
+msgid "Local IP: "
+msgstr "IP nội bộ: "
+
+msgid "Scan LAN"
+msgstr "Quét LAN"
+
+msgid "Selected "
+msgstr "Đã chọn "
+
+msgid "Waydroid Android is not installed"
+msgstr "Chưa cài đặt Waydroid Android"
+
+msgid "Android container was removed to keep RAM free and performance smooth on SM-T295. Native Linux apps (Firefox, Chromium, GNOME Web, Code/Terminal) run directly with zero overhead."
+msgstr "Waydroid đã được gỡ để tiết kiệm RAM và giúp SM-T295 mượt tối đa. Các ứng dụng Linux (Firefox, Chromium, GNOME Web, Code/Terminal) chạy trực tiếp siêu nhẹ."
+
+msgid "Live SM-T295 Hardware Telemetry"
+msgstr "Thông số phần cứng SM-T295 trực tiếp"
+
+msgid "CPU Frequency Governor ("
+msgstr "Bộ điều tốc xung CPU ("
+
+msgid "4G LTE Modem · "
+msgstr "Modem 4G LTE · "
+
+msgid "Auto 4G/3G"
+msgstr "Tự động 4G/3G"
+
+msgid "4G LTE Only"
+msgstr "Chỉ 4G LTE"
+
+msgid "3G Only"
+msgstr "Chỉ 3G"
+
+msgid "Send AT"
+msgstr "Gửi lệnh AT"
+
+msgid "Root Quick Inspector"
+msgstr "Kiểm tra nhanh hệ thống (Root)"
+
+msgid "Full Terminal"
+msgstr "Mở Terminal"
+
+msgid "Tablet Telemetry"
+msgstr "Trạng thái máy tính bảng"
+
+msgid "Performance Profile"
+msgstr "Chế độ hiệu năng"
+
+msgid "Cool"
+msgstr "Mát pin"
+
+msgid "Balanced"
+msgstr "Cân bằng"
+
+msgid "60 FPS"
+msgstr "60 FPS tối đa"
+
+msgid "Battery Charge Limit Protection"
+msgstr "Bảo vệ pin bằng giới hạn sạc"
+
+msgid "Sleep Timer · "
+msgstr "Hẹn giờ ngủ · "
+
+msgid " min left"
+msgstr " phút còn lại"
+
+msgid "Sleep Timer (Auto Stop Audio & Sleep)"
+msgstr "Hẹn giờ ngủ (tự tắt nhạc & màn hình)"
+
+msgid "System-wide Ad Blocker"
+msgstr "Chặn quảng cáo toàn hệ thống"
+
+msgid "Zero-RAM /etc/hosts ad & tracker blocking"
+msgstr "Chặn quảng cáo & theo dõi qua /etc/hosts (0 MB RAM)"
+
+msgid "StandBy Clock"
+msgstr "Đồng hồ StandBy"
+
+msgid "Desk clock & media"
+msgstr "Đồng hồ để bàn & nhạc"
+
+msgid "Photo Frame"
+msgstr "Khung ảnh số"
+
+msgid "Cycle ~/Pictures"
+msgstr "Trình chiếu ~/Pictures"
+
+msgid "Mono + Caffeine + Vol scroll"
+msgstr "Đen trắng + Sáng màn + Vol cuộn trang"
+
+msgid "Open shell in Code"
+msgstr "Mở dòng lệnh Linux"
+
+msgid "Close Mini Calc"
+msgstr "Đóng Máy tính nổi"
+
+msgid "Floating Calculator"
+msgstr "Máy tính nổi"
+
+msgid "Overlay over any app"
+msgstr "Cửa sổ nổi trên mọi ứng dụng"
+
+msgid "Close Mini Note"
+msgstr "Đóng Ghi chú nổi"
+
+msgid "Floating Quick Note"
+msgstr "Ghi chú nhanh nổi"
+
+msgid "Scratchpad overlay"
+msgstr "Cửa sổ ghi chú nhanh"
+
+msgid "Venus H.264 -> ~/Movies"
+msgstr "Mã hóa cứng Venus H.264 -> ~/Movies"
+
+msgid "Lock screen for videos"
+msgstr "Khóa cảm ứng khi xem video"
+
+msgid "Net"
+msgstr "Mạng"
+
+msgid "Sys"
+msgstr "Hệ thống"
+
+msgid "Internal storage"
+msgstr "Bộ nhớ trong"
+
+msgid "Categories"
+msgstr "Danh mục"
+
+msgid "Indexing files…"
+msgstr "Đang lập chỉ mục tệp…"
+
+msgid "Pick a category"
+msgstr "Chọn danh mục"
+
+msgid "Or open Internal storage to browse the folders"
+msgstr "Hoặc mở Bộ nhớ trong để duyệt thư mục"
+
+msgid " selected"
+msgstr " đã chọn"
+
+msgid "Empty folder. Paste here, or open another one"
+msgstr "Thư mục trống. Dán vào đây hoặc mở thư mục khác"
+
+msgid "Nothing here"
+msgstr "Không có gì ở đây"
+
+msgid " item"
+msgstr " mục"
+
+msgid " items"
+msgstr " mục"
+
+msgid "Pick a folder"
+msgstr "Chọn thư mục"
+
+msgid "Open a folder first"
+msgstr "Hãy mở một thư mục trước"
+
+msgid "Delete "
+msgstr "Xóa "
+
+msgid " items?"
+msgstr " mục?"
+
+msgid "This can't be undone"
+msgstr "Hành động này không thể hoàn tác"
+
+msgid "New folder"
+msgstr "Thư mục mới"
+
+msgid "New file"
+msgstr "Tệp mới"
+
+msgid "Open folder"
+msgstr "Mở thư mục"
+
+msgid "No preview for this file type"
+msgstr "Không có xem trước cho loại tệp này"
+
+msgid "Pinned"
+msgstr "Đã ghim"
+
+msgid "Empty list"
+msgstr "Danh sách trống"
+
+msgid "No notes yet"
+msgstr "Chưa có ghi chú nào"
+
+msgid "Tap New to write a note or a checklist"
+msgstr "Chạm Mới để tạo ghi chú hoặc danh sách việc cần làm"
+
+msgid "Checklist"
+msgstr "Danh sách kiểm"
+
+msgid "Text"
+msgstr "Văn bản"
+
+msgid "Note"
+msgstr "Ghi chú"
+
+msgid "Add item"
+msgstr "Thêm mục"
+
+msgid "Save to Notes"
+msgstr "Lưu vào Ghi chú"
+
+msgid "Calc"
+msgstr "Máy tính"
+
+msgid "Starting camera…"
+msgstr "Đang khởi động máy ảnh…"
+
+msgid "Enter a number"
+msgstr "Nhập số điện thoại"
+
+msgid "Call"
+msgstr "Gọi"
+
+msgid "No calls yet"
+msgstr "Chưa có cuộc gọi nào"
+
+msgid "Calls you make and receive show up here"
+msgstr "Các cuộc gọi đi và đến sẽ hiện tại đây"
+
+msgid "Add contact"
+msgstr "Thêm liên hệ"
+
+msgid "New contact"
+msgstr "Liên hệ mới"
+
+msgid "Edit contact"
+msgstr "Sửa liên hệ"
+
+msgid "Delete contact"
+msgstr "Xóa liên hệ"
+
+msgid "Number"
+msgstr "Số điện thoại"
+
+msgid "Incoming call"
+msgstr "Cuộc gọi đến"
+
+msgid "Incoming call, silent"
+msgstr "Cuộc gọi đến (im lặng)"
+
+msgid "Decline"
+msgstr "Từ chối"
+
+msgid "Answer"
+msgstr "Nghe máy"
+
+msgid "Mute"
+msgstr "Tắt mic"
+
+msgid "Unmute"
+msgstr "Bật mic"
+
+msgid "Speaker"
+msgstr "Loa ngoài"
+
+msgid "End call"
+msgstr "Kết thúc"
+
+msgid "Hide keypad"
+msgstr "Ẩn bàn phím"
+
+msgid "Pick a conversation"
+msgstr "Chọn một cuộc trò chuyện"
+
+msgid "Search conversations"
+msgstr "Tìm cuộc trò chuyện"
+
+msgid "Start chat"
+msgstr "Nhắn tin mới"
+
+msgid "No conversations yet"
+msgstr "Chưa có tin nhắn nào"
+
+msgid "Tap Start chat to write a message"
+msgstr "Chạm Nhắn tin mới để bắt đầu trò chuyện"
+
+msgid "Message"
+msgstr "Tin nhắn"
+
+msgid "No results"
+msgstr "Không có kết quả"
+
+msgid "Nothing found"
+msgstr "Không tìm thấy"
+
+msgid "Search apps"
+msgstr "Tìm ứng dụng"
+
+msgid "All your apps are up to date"
+msgstr "Tất cả ứng dụng đều đã mới nhất"
+
+msgid "Update all"
+msgstr "Cập nhật tất cả"
+
+msgid "Up to date"
+msgstr "Đã cập nhật mới nhất"
+
+msgid "No apps yet"
+msgstr "Chưa có ứng dụng"
+
+msgid "Connect to Wi-Fi and open the Store again"
+msgstr "Kết nối Wi-Fi rồi mở lại Cửa hàng"
+
+msgid "Search or type a URL"
+msgstr "Tìm kiếm hoặc nhập địa chỉ web"
+
+msgid "Search or type an address"
+msgstr "Tìm kiếm hoặc nhập địa chỉ"
+
+msgid "Browse the web"
+msgstr "Duyệt web"
+
+msgid "Shortcuts"
+msgstr "Lối tắt"
+
+msgid "New tab"
+msgstr "Thẻ mới"
+
+msgid "Tabs"
+msgstr "Các thẻ"
+
+msgid "Add to bookmarks"
+msgstr "Thêm dấu trang"
+
+msgid "Remove bookmark"
+msgstr "Xóa dấu trang"
+
+msgid "Add to home screen"
+msgstr "Thêm ra màn hình chính"
+
+msgid "Start page"
+msgstr "Trang bắt đầu"
+
+msgid "Welcome to Cheip OS"
+msgstr "Chào mừng đến với Cheip OS"
+
+msgid "Get started"
+msgstr "Bắt đầu"
+
+msgid "Getting things ready"
+msgstr "Đang chuẩn bị hệ thống"
+
+msgid "Your home is almost here"
+msgstr "Màn hình chính sắp sẵn sàng"
+
+msgid "Enter SIM PIN"
+msgstr "Nhập mã PIN SIM"
+
+msgid "Enter the PUK"
+msgstr "Nhập mã PUK"
+
+msgid "Humidity"
+msgstr "Độ ẩm"
+
+msgid "Wind"
+msgstr "Gió"
+
+msgid "Sun"
+msgstr "Mặt trời"
+
+msgid "Next hours"
+msgstr "Vài giờ tới"
+
+msgid "This week"
+msgstr "Tuần này"
+
+msgid "Use my location"
+msgstr "Dùng vị trí của tôi"
+
+msgid "Turn on location?"
+msgstr "Bật định vị?"
+
+msgid "Turn on"
+msgstr "Bật lên"
+
+msgid "Mostly clear"
+msgstr "Quang mây"
+
+msgid "Mostly sunny"
+msgstr "Nắng nhẹ"
+
+msgid "Partly cloudy"
+msgstr "Ít mây"
+
+msgid "Cloudy"
+msgstr "Nhiều mây"
+
+msgid "Fog"
+msgstr "Sương mù"
+
+msgid "Drizzle"
+msgstr "Mưa phùn"
+
+msgid "Rain"
+msgstr "Mưa"
+
+msgid "Heavy rain"
+msgstr "Mưa lớn"
+
+msgid "Showers"
+msgstr "Mưa rào"
+
+msgid "Thunderstorm"
+msgstr "Dông bão"
+
+msgid "No alarms"
+msgstr "Không có báo thức"
+
+msgid "Snooze"
+msgstr "Báo lại"
+
+msgid "Select time"
+msgstr "Chọn giờ"
+
+msgid "Add a city"
+msgstr "Thêm thành phố"
+
+msgid "Search cities"
+msgstr "Tìm thành phố"
+
+msgid "Open a file from the folder, or make a new one"
+msgstr "Mở tệp từ thư mục hoặc tạo tệp mới"
+
+msgid "Problems"
+msgstr "Lỗi mã nguồn"
+
+msgid "No problems found"
+msgstr "Không có lỗi nào"
+
+msgid "Assistant"
+msgstr "Trợ lý AI"
+
+msgid "Thinking…"
+msgstr "Đang suy nghĩ…"
+
+msgid "The terminal could not start"
+msgstr "Không thể khởi động Terminal"
+
+msgid "Shuffle"
+msgstr "Phát ngẫu nhiên"
+
+msgid "Look again"
+msgstr "Tìm lại"
+
+msgid "No mail found"
+msgstr "Không tìm thấy thư"
+
+msgid "New mail"
+msgstr "Thư mới"
+
+msgid "Sign in"
+msgstr "Đăng nhập"
+
+msgid "Sign out"
+msgstr "Đăng xuất"
+
+msgid "Reply"
+msgstr "Trả lời"
+
+msgid "Forward"
+msgstr "Chuyển tiếp"
+
+msgid "Write"
+msgstr "Soạn thư"
+
+msgid "Directions"
+msgstr "Chỉ đường"
+
+msgid "Search here"
+msgstr "Tìm ở đây"
+
+msgid "Restaurants"
+msgstr "Nhà hàng"
+
+msgid "Cafés"
+msgstr "Quán cà phê"
+
+msgid "Supermarkets"
+msgstr "Siêu thị"
+
+msgid "Fuel"
+msgstr "Trạm xăng"
+
+msgid "Pharmacies"
+msgstr "Nhà thuốc"
+
+msgid "Parking"
+msgstr "Bãi đỗ xe"
+
+msgid "Hotels"
+msgstr "Khách sạn"

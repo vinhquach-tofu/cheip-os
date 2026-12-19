@@ -365,7 +365,7 @@ component Sheet inherits Rectangle {
     callback closed();
     background: Theme.container-low;
     border-top-left-radius: 24px; border-top-right-radius: 24px;
-    drop-shadow-blur: 20px; drop-shadow-color: #00000050;
+    drop-shadow-blur: (Theme.lite || Theme.flat) ? 0px : 20px; drop-shadow-color: #00000050;
     TouchArea { }
     Rectangle { y: 8px; width: 36px; height: 4px; border-radius: 2px; background: Theme.outline-variant; }
     Text { x: 20px; y: 20px; text: root.title; color: Theme.on-surface; font-family: Theme.display; font-size: 20px; }
@@ -415,10 +415,10 @@ export component CodeApp inherits Rectangle {
     property <length> strip-h: CodeG.has-doc && (CodeG.errors + CodeG.warnings) > 0 && CodeG.panel != 3 && CodeG.panel != 2 ? 32px : 0px;
     property <length> body-y: tabs.y + tabs.height;
     property <length> side: root.wide && CodeG.panel > 0 && CodeG.panel != 2 ? min(380px, root.width * 0.42) : 0px;
-    property <length> term-h: CodeG.panel == 2 ? (root.wide ? root.height - root.body-y : (root.height - root.body-y) * 0.55) : 0px;
-    Editor {
+    property <length> term-h: CodeG.panel == 2 ? (!CodeG.has-doc || root.wide ? root.height - root.body-y : (root.height - root.body-y) * 0.55) : 0px;
+    if !(CodeG.panel == 2 && !CodeG.has-doc): Editor {
         x: root.side; y: root.body-y; width: root.width - root.side;
-        height: root.height - root.body-y - root.keys-h - root.strip-h - (root.wide ? 0px : root.term-h) - (!root.wide && CodeG.panel > 0 && CodeG.panel != 2 ? 0px : 0px);
+        height: root.height - root.body-y - root.keys-h - root.strip-h - (root.wide ? 0px : root.term-h);
     }
     // problems in one line; a tap lists them
     if root.strip-h > 0: Rectangle {
@@ -430,7 +430,8 @@ export component CodeApp inherits Rectangle {
     }
     if root.keys-h > 0: CodeKeys { y: root.height - root.keys-h - (root.wide ? 0px : root.term-h); height: root.keys-h; x: root.side; width: root.width - root.side; }
     if CodeG.panel == 2: Terminal {
-        x: root.wide ? root.width * 0.5 : 0px; width: root.wide ? root.width * 0.5 : root.width;
+        x: (CodeG.has-doc && root.wide) ? root.width * 0.5 : 0px;
+        width: (CodeG.has-doc && root.wide) ? root.width * 0.5 : root.width;
         y: root.height - root.term-h; height: root.term-h;
     }
 

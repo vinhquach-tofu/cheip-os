@@ -31,24 +31,42 @@ case "${1:-start}" in
 			echo "Install gstreamer-tools or moonlight-qt for native 60 FPS receiver" >&2
 			exit 1
 		fi
+		# Locate the live Cheip OS Wayland display socket so waylandsink renders inside Cheip OS
+		WL_SOCK=""
+		for s in /run/user/*/wayland-[0-9]*; do
+			case "$s" in *.lock) continue ;; esac
+			if [ -S "$s" ]; then
+				WL_SOCK="$s"
+				break
+			fi
+		done
+		RUN_AS=""
+		if [ -n "$WL_SOCK" ]; then
+			export XDG_RUNTIME_DIR="$(dirname "$WL_SOCK")"
+			export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
+			WL_UID="$(stat -c '%u' "$WL_SOCK" 2>/dev/null || echo 10000)"
+			WL_USER="$(awk -F: -v u="$WL_UID" '$3==u {print $1; exit}' /etc/passwd 2>/dev/null || true)"
+			[ -n "$WL_USER" ] && [ "$(id -u)" = 0 ] && RUN_AS="$WL_USER"
+		fi
 		# Prefer Qualcomm Venus hardware H.264 decoder (v4l2h264dec) on SM-T295
 		DEC="avdec_h264"
 		if gst-inspect-1.0 v4l2h264dec >/dev/null 2>&1; then
 			DEC="v4l2h264dec"
 		fi
 		SINK="autovideosink sync=false"
-		if gst-inspect-1.0 waylandsink >/dev/null 2>&1; then
+		if [ -n "$WL_SOCK" ] && gst-inspect-1.0 waylandsink >/dev/null 2>&1; then
 			SINK="waylandsink fullscreen=true sync=false"
 		elif gst-inspect-1.0 kmssink >/dev/null 2>&1; then
 			SINK="kmssink sync=false"
 		fi
-		# shellcheck disable=SC2086
-		setsid gst-launch-1.0 -q \
-			udpsrc port="$PORT" caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" ! \
-			rtpjitterbuffer latency=15 ! rtph264depay ! h264parse ! $DEC ! videoconvert ! $SINK \
-			>"$LOGF" 2>&1 &
+		CMD="gst-launch-1.0 -q udpsrc port=$PORT caps='application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96' ! rtpjitterbuffer latency=15 ! rtph264depay ! h264parse ! $DEC ! videoconvert ! $SINK"
+		if [ -n "$RUN_AS" ]; then
+			setsid su -s /bin/sh "$RUN_AS" -c "XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' exec $CMD" >"$LOGF" 2>&1 &
+		else
+			setsid sh -c "exec $CMD" >"$LOGF" 2>&1 &
+		fi
 		echo $! > "$PIDF"
-		echo "gst:$DEC"
+		echo "gst:$DEC:${WAYLAND_DISPLAY:-kms}"
 		;;
 	stop)
 		stop_disp

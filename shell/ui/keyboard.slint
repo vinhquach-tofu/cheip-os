@@ -1,8 +1,16 @@
-// On-screen keyboard. Shows up by itself when a text field has focus
-// (TextInputInterface.text-input-focused) and sends key presses to the
-// window through Kbd.key, handled in Rust with dispatch_event.
+// On-screen keyboard with Android/Gboard-style multi-language layouts,
+// downloadable language packs, Globe switcher, and Spacebar swipe switching.
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "components.slint";
+
+export struct KbdLangItem {
+    code: string,
+    name: string,
+    sub: string,
+    short: string,
+    enabled: bool,
+    active: bool,
+}
 
 export global Kbd {
     callback key(string);
@@ -26,26 +34,39 @@ export global Kbd {
     in-out property <bool> clip-open: false;
     // a copied text tapped in the list: typed into the field
     callback paste-clip(string);
-    // Built-in Vietnamese Telex input mode
+    // Multi-language keyboard engine (EN, VI Telex/VNI, FR, DE, ES, RU, JA, KO)
     in-out property <bool> vi-mode: false;
+    in-out property <string> active-lang: "en";
+    in-out property <string> active-label: "English";
+    in-out property <string> active-short: "EN";
+    in-out property <bool> lang-picker: false;
+    in-out property <bool> smart-switch: true;
+    in property <[string]> row1: ["q","w","e","r","t","y","u","i","o","p"];
+    in property <[string]> row2: ["a","s","d","f","g","h","j","k","l"];
+    in property <[string]> row3: ["z","x","c","v","b","n","m"];
+    in property <[KbdLangItem]> avail-langs;
+    in property <[KbdLangItem]> active-langs;
     callback toggle-vi();
+    callback cycle-lang(int);
+    callback select-lang(string);
+    callback toggle-lang-pack(string, bool);
+    callback set-smart-switch(bool);
 }
 
 // An action of the edit bar: an icon, only there when it can do something
 component EditKey inherits Rectangle {
     in property <string> icon;
-    // a word next to the icon: what the key does is never a guess
     in property <string> label;
     in property <bool> on: false;
     callback tap();
-    width: root.label == "" ? 48px : (root.icon == "" ? 0px : 28px) + lt.preferred-width + 28px;
+    width: root.label == "" ? 44px : (root.icon == "" ? 0px : 26px) + lt.preferred-width + 24px;
     border-radius: self.height / 2;
     background: et.pressed || root.on ? Theme.primary-container : Theme.container-high;
-    if root.icon != "": Icon { x: root.label == "" ? (parent.width - 22px) / 2 : 12px; d: root.icon; size: 20px; tint: root.on ? Theme.on-primary-container : Theme.primary; }
+    if root.icon != "": Icon { x: root.label == "" ? (parent.width - 20px) / 2 : 10px; d: root.icon; size: 19px; tint: root.on ? Theme.on-primary-container : Theme.primary; }
     lt := Text {
         visible: root.label != "";
-        x: root.icon == "" ? 14px : 38px; text: root.label;
-        color: root.on ? Theme.on-primary-container : Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; vertical-alignment: center;
+        x: root.icon == "" ? 12px : 34px; text: root.label;
+        color: root.on ? Theme.on-primary-container : Theme.on-surface; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center;
     }
     et := TouchArea {
         pointer-event(e) => { if (e.kind == PointerEventKind.down) { Kbd.click(); } }
@@ -62,6 +83,7 @@ component KeyCap inherits Rectangle {
     // held down: these appear above the key, slide onto one and let go
     in property <[string]> alts: [];
     callback tap();
+    callback hold();
     property <bool> holding: false;
     property <int> pick: 0;
     property <length> aw: 40px;
@@ -75,22 +97,17 @@ component KeyCap inherits Rectangle {
         text: root.label;
         color: ta.pressed ? Theme.on-primary : Theme.on-surface;
         font-family: Theme.body;
-        font-size: root.label.character-count > 1 ? 15px : 21px;
+        font-size: root.label.character-count > 1 ? 14px : 21px;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    // held down (backspace): again and again, faster after a moment
     in property <bool> repeat: false;
     property <bool> armed: false;
-    // the key types the moment the finger lands (no wait for the release,
-    // no lost taps when the finger slides a little), and the touch area
-    // reaches into the gaps so a tap between two keys is never lost
     ta := TouchArea {
         x: -3px; y: -4px; width: root.width + 6px; height: root.height + 8px;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) { root.armed = false; root.holding = false; Kbd.click(); root.tap(); }
-            // a variant chosen: it replaces the letter typed on touch down
             if ((e.kind == PointerEventKind.up) && root.holding) {
                 root.holding = false;
                 Kbd.key(Key.Backspace);
@@ -113,7 +130,7 @@ component KeyCap inherits Rectangle {
     if root.holding: Rectangle {
         x: root.px; y: -62px; width: root.pw; height: 56px;
         border-radius: 18px; background: Theme.container-highest;
-        drop-shadow-blur: 8px; drop-shadow-color: #00000055;
+        drop-shadow-blur: (Theme.lite || Theme.flat) ? 0px : 8px; drop-shadow-color: #00000055;
         for a[i] in root.alts: Rectangle {
             x: 4px + i * root.aw; y: 4px; width: root.aw; height: 48px; border-radius: 14px;
             background: i == root.pick ? Theme.primary : transparent;
@@ -129,7 +146,6 @@ component KeyCap inherits Rectangle {
         running: root.repeat && ta.pressed;
         triggered => { root.armed = true; root.tap(); }
     }
-    // Letter preview above the finger while pressed
     if Kbd.preview && ta.pressed && !root.holding && root.icon == "" && root.label.character-count == 1: Rectangle {
         y: -62px; width: max(root.width + 8px, 46px); height: 58px;
         border-radius: 18px;
@@ -142,33 +158,76 @@ component KeyCap inherits Rectangle {
     }
 }
 
-// Letters with variants (held down): Portuguese, Spanish, French, Italian,
-// German, Hungarian
+// Spacebar with Gboard-style language label + horizontal swipe left/right to switch languages
+component SpaceCap inherits Rectangle {
+    in property <string> label;
+    border-radius: 12px;
+    background: sta.pressed ? Theme.primary : Theme.container-high;
+    property <length> sx: 0px;
+    property <bool> swiped: false;
+    Text {
+        text: root.label;
+        color: sta.pressed ? Theme.on-primary : Theme.on-surface-variant;
+        font-family: Theme.body; font-size: 13px; font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+    sta := TouchArea {
+        x: -2px; y: -4px; width: root.width + 4px; height: root.height + 8px;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.sx = self.mouse-x;
+                root.swiped = false;
+                Kbd.click();
+            } else if (e.kind == PointerEventKind.up) {
+                if (!root.swiped) {
+                    Kbd.key(" ");
+                    Kbd.selecting = false;
+                }
+                root.swiped = false;
+            } else if (e.kind == PointerEventKind.cancel) {
+                root.swiped = false;
+            }
+        }
+        moved => {
+            let dx = self.mouse-x - root.sx;
+            if (!root.swiped && abs(dx) >= 34px) {
+                root.swiped = true;
+                Kbd.click();
+                Kbd.cycle-lang(dx > 0px ? 1 : -1);
+            }
+        }
+    }
+}
+
+// Letters with variants (held down): Vietnamese, Portuguese, Spanish, French, Italian, German, Hungarian
 global Alts {
     public pure function of(k: string) -> [string] {
-        if (k == "a") { return ["á", "à", "â", "ã", "ä", "å", "æ"]; }
-        if (k == "e") { return ["é", "è", "ê", "ë", "€"]; }
-        if (k == "i") { return ["í", "ì", "î", "ï"]; }
-        if (k == "o") { return ["ó", "ò", "ô", "õ", "ö", "ő", "ø", "œ"]; }
-        if (k == "u") { return ["ú", "ù", "û", "ü", "ű"]; }
+        if (k == "a") { return ["ă", "â", "á", "à", "ả", "ã", "ạ", "ä"]; }
+        if (k == "d") { return ["đ"]; }
+        if (k == "e") { return ["ê", "é", "è", "ẻ", "ẽ", "ẹ", "€"]; }
+        if (k == "i") { return ["í", "ì", "ỉ", "ĩ", "ị", "î"]; }
+        if (k == "o") { return ["ô", "ơ", "ó", "ò", "ỏ", "õ", "ọ", "ö"]; }
+        if (k == "u") { return ["ư", "ú", "ù", "ủ", "ũ", "ụ", "ü"]; }
         if (k == "c") { return ["ç"]; }
         if (k == "n") { return ["ñ"]; }
         if (k == "s") { return ["ß", "$"]; }
-        if (k == "y") { return ["ý", "ÿ"]; }
-        if (k == "€") { return ["$", "£", "¥", "¢"]; }
+        if (k == "y") { return ["ý", "ỳ", "ỷ", "ỹ", "ỵ"]; }
+        if (k == "€") { return ["₫", "$", "£", "¥"]; }
         if (k == "?") { return ["¿"]; }
         if (k == "!") { return ["¡"]; }
         return [];
     }
     public pure function up(k: string) -> [string] {
-        if (k == "a") { return ["Á", "À", "Â", "Ã", "Ä", "Å", "Æ"]; }
-        if (k == "e") { return ["É", "È", "Ê", "Ë"]; }
-        if (k == "i") { return ["Í", "Ì", "Î", "Ï"]; }
-        if (k == "o") { return ["Ó", "Ò", "Ô", "Õ", "Ö", "Ő", "Ø", "Œ"]; }
-        if (k == "u") { return ["Ú", "Ù", "Û", "Ü", "Ű"]; }
+        if (k == "a") { return ["Ă", "Â", "Á", "À", "Ả", "Ã", "Ạ", "Ä"]; }
+        if (k == "d") { return ["Đ"]; }
+        if (k == "e") { return ["Ê", "É", "È", "Ẻ", "Ẽ", "Ẹ"]; }
+        if (k == "i") { return ["Í", "Ì", "Ỉ", "Ĩ", "Ị"]; }
+        if (k == "o") { return ["Ô", "Ơ", "Ó", "Ò", "Ỏ", "Õ", "Ọ", "Ö"]; }
+        if (k == "u") { return ["Ư", "Ú", "Ù", "Ủ", "Ũ", "Ụ", "Ü"]; }
         if (k == "c") { return ["Ç"]; }
         if (k == "n") { return ["Ñ"]; }
-        if (k == "y") { return ["Ý"]; }
+        if (k == "y") { return ["Ý", "Ỳ", "Ỷ", "Ỹ", "Ỵ"]; }
         return [];
     }
 }
@@ -193,8 +252,6 @@ component Row inherits HorizontalLayout {
 export component Keyboard inherits Rectangle {
     // The check key: confirm and close the keyboard
     callback done();
-    // a turned phone (360 px tall): shorter keys so the field and the page
-    // above stay in view
     in property <bool> compact: false;
     property <length> bar-h: root.compact ? 32px : 40px;
     property <length> key-h: root.compact ? 34px : 50px;
@@ -209,22 +266,56 @@ export component Keyboard inherits Rectangle {
         padding-bottom: root.compact ? 10px : 20px;
         spacing: root.gap;
 
-        // Edit bar, like Gboard's: icons only when they can act. Select all,
-        // then Cut and Copy; Paste and the clipboard once something is copied
+        // Edit & smart language switcher bar
         HorizontalLayout {
             height: root.bar-h;
             spacing: 4px;
-            EditKey { icon: Icons.text; label: @tr("Select all"); on: Kbd.selecting; tap => { Kbd.edit("a"); Kbd.selecting = true; Kbd.clip-open = false; } }
+            EditKey { icon: Icons.text; label: @tr("Select all"); on: Kbd.selecting; tap => { Kbd.edit("a"); Kbd.selecting = true; Kbd.clip-open = false; Kbd.lang-picker = false; } }
             if Kbd.selecting: EditKey { icon: Icons.copy; label: @tr("Copy"); tap => { Kbd.edit("c"); Kbd.selecting = false; } }
             if Kbd.selecting: EditKey { label: @tr("Cut"); tap => { Kbd.edit("x"); Kbd.selecting = false; } }
             if Kbd.clips.length > 0 && !Kbd.selecting: EditKey { icon: Icons.paste; label: @tr("Paste"); tap => { Kbd.paste-clip(Kbd.clips[0]); } }
             Rectangle { }
-            EditKey { label: Kbd.vi-mode ? "VI" : "EN"; on: Kbd.vi-mode; tap => { Kbd.toggle-vi(); } }
-            if Kbd.clips.length > 0: EditKey { icon: Icons.history; label: Kbd.selecting ? "" : @tr("Clipboard"); on: Kbd.clip-open; tap => { Kbd.clip-open = !Kbd.clip-open; Kbd.selecting = false; } }
+            EditKey { icon: Icons.world-f; label: Kbd.active-short; on: Kbd.lang-picker || Kbd.active-lang != "en"; tap => { Kbd.lang-picker = !Kbd.lang-picker; Kbd.clip-open = false; } }
+            if Kbd.clips.length > 0: EditKey { icon: Icons.history; label: Kbd.selecting ? "" : @tr("Clipboard"); on: Kbd.clip-open; tap => { Kbd.clip-open = !Kbd.clip-open; Kbd.lang-picker = false; Kbd.selecting = false; } }
+        }
+
+        // Inline quick keyboard language picker (tap Globe or language pill)
+        if Kbd.lang-picker: Rectangle {
+            height: 4 * root.key-h + 3 * root.gap;
+            Flickable {
+                width: parent.width; height: parent.height;
+                content-height: lp.preferred-height + 8px;
+                lp := VerticalLayout {
+                    spacing: 6px; alignment: start; padding-left: 4px; padding-right: 4px;
+                    Text {
+                        text: @tr("Choose keyboard language (swipe spacebar to switch)");
+                        color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px;
+                    }
+                    for lg in Kbd.active-langs: Rectangle {
+                        height: 44px; border-radius: 14px;
+                        background: lg.active ? Theme.primary-container : (lt2.pressed ? Theme.container-highest : Theme.container-high);
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 8px;
+                            Text {
+                                text: lg.name; color: lg.active ? Theme.on-primary-container : Theme.on-surface;
+                                font-family: Theme.body; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: lg.sub; color: lg.active ? Theme.on-primary-container : Theme.on-surface-variant;
+                                font-family: Theme.body; font-size: 12px; vertical-alignment: center;
+                            }
+                        }
+                        lt2 := TouchArea {
+                            pointer-event(e) => { if (e.kind == PointerEventKind.down) { Kbd.click(); } }
+                            clicked => { Kbd.select-lang(lg.code); Kbd.lang-picker = false; }
+                        }
+                    }
+                }
+            }
         }
 
         // The clipboard: the last copied texts, tap one to type it
-        if Kbd.clip-open: Rectangle {
+        if Kbd.clip-open && !Kbd.lang-picker: Rectangle {
             height: 4 * root.key-h + 3 * root.gap;
             VerticalLayout {
                 spacing: 6px; alignment: start;
@@ -243,13 +334,12 @@ export component Keyboard inherits Rectangle {
             }
         }
 
-        if !Kbd.clip-open: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : ["q","w","e","r","t","y","u","i","o","p"]; }
-        if !Kbd.clip-open: Row { inset: Kbd.symbols ? 0px : 16px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : ["a","s","d","f","g","h","j","k","l"]; }
-        if !Kbd.clip-open: HorizontalLayout {
+        if !Kbd.clip-open && !Kbd.lang-picker: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : Kbd.row1; }
+        if !Kbd.clip-open && !Kbd.lang-picker: Row { inset: Kbd.symbols || Kbd.row2.length >= 10 ? 0px : 14px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : Kbd.row2; }
+        if !Kbd.clip-open && !Kbd.lang-picker: HorizontalLayout {
             spacing: 5px;
             KeyCap {
                 horizontal-stretch: 1.5;
-                // on the symbols: the other page of symbols
                 label: Kbd.sym2 ? "1/2" : "2/2";
                 icon: Kbd.symbols ? "" : (Kbd.shift ? Icons.up-f : Icons.up);
                 accent: true;
@@ -258,16 +348,17 @@ export component Keyboard inherits Rectangle {
                     if (Kbd.symbols) { Kbd.sym2 = !Kbd.sym2; } else { Kbd.shift = !Kbd.shift; }
                 }
             }
-            Row { horizontal-stretch: 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : ["z","x","c","v","b","n","m"]; }
+            Row { horizontal-stretch: 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : Kbd.row3; }
             KeyCap { horizontal-stretch: 1.5; icon: Icons.backspace; accent: true; repeat: true; tap => { Kbd.key(Key.Backspace); Kbd.selecting = false; } }
         }
-        if !Kbd.clip-open: HorizontalLayout {
+        if !Kbd.clip-open && !Kbd.lang-picker: HorizontalLayout {
             spacing: 5px;
-            KeyCap { horizontal-stretch: 1.5; label: Kbd.symbols ? @tr("ABC") : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; } }
-            KeyCap { horizontal-stretch: 1; label: ","; tap => { Kbd.key(","); } }
-            KeyCap { horizontal-stretch: 5; label: @tr("space"); tap => { Kbd.key(" "); } }
-            KeyCap { horizontal-stretch: 1; label: "."; tap => { Kbd.key("."); } }
-            KeyCap { horizontal-stretch: 1.5; icon: Icons.check; accent: true; tap => { Kbd.key(Key.Return); root.done(); } }
+            KeyCap { horizontal-stretch: 1.4; label: Kbd.symbols ? @tr("ABC") : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; } }
+            KeyCap { horizontal-stretch: 1.0; icon: Icons.world-f; accent: true; tap => { Kbd.cycle-lang(1); } }
+            KeyCap { horizontal-stretch: 0.85; label: ","; tap => { Kbd.key(","); } }
+            SpaceCap { horizontal-stretch: 4.35; label: Kbd.active-label; }
+            KeyCap { horizontal-stretch: 0.85; label: "."; tap => { Kbd.key("."); } }
+            KeyCap { horizontal-stretch: 1.55; icon: Icons.check; accent: true; tap => { Kbd.key(Key.Return); root.done(); } }
         }
     }
 }

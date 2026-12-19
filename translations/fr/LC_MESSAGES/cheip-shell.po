@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: fr\n"
+
+msgid "Settings"
+msgstr "Paramètres"
+
+msgid "Network & internet"
+msgstr "Réseau et Internet"
+
+msgid "Connected devices"
+msgstr "Appareils connectés"
+
+msgid "Apps"
+msgstr "Applications"
+
+msgid "Notifications"
+msgstr "Notifications"
+
+msgid "Battery"
+msgstr "Batterie"
+
+msgid "Storage"
+msgstr "Stockage"
+
+msgid "Sound & vibration"
+msgstr "Son et vibrations"
+
+msgid "Display & touch"
+msgstr "Affichage et tactile"
+
+msgid "Wallpaper & home"
+msgstr "Fond d'écran et accueil"
+
+msgid "Accessibility"
+msgstr "Accessibilité"
+
+msgid "Security & lock screen"
+msgstr "Sécurité et verrouillage"
+
+msgid "Location"
+msgstr "Localisation"
+
+msgid "Android apps"
+msgstr "Apps Android"
+
+msgid "System"
+msgstr "Système"
+
+msgid "Languages, time, reset"
+msgstr "Langues, heure, réinitialisation"
+
+msgid "System update"
+msgstr "Mise à jour système"
+
+msgid "About "
+msgstr "À propos de "
+
+msgid "About phone"
+msgstr "À propos de l'appareil"
+
+msgid "Languages"
+msgstr "Langues"
+
+msgid "Keyboard"
+msgstr "Clavier"
+
+msgid "Date & time"
+msgstr "Date et heure"
+
+msgid "Developer options"
+msgstr "Options pour les développeurs"
+
+msgid "Reset options"
+msgstr "Réinitialisation"
+
+msgid "Search settings"
+msgstr "Rechercher dans les paramètres"
+
+msgid "Changing language…"
+msgstr "Changement de langue…"
+
+msgid "Use Wi-Fi"
+msgstr "Activer le Wi-Fi"
+
+msgid "Connected"
+msgstr "Connecté"
+
+msgid "Connect"
+msgstr "Se connecter"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Power off"
+msgstr "Éteindre"
+
+msgid "Restart"
+msgstr "Redémarrer"
+
+msgid "Lock"
+msgstr "Verrouiller"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Delete"
+msgstr "Supprimer"
+
+msgid "Copy"
+msgstr "Copier"
+
+msgid "Paste"
+msgstr "Coller"
+
+msgid "Cut"
+msgstr "Couper"
+
+msgid "Select all"
+msgstr "Tout sélectionner"
+
+msgid "Phone"
+msgstr "Téléphone"
+
+msgid "Messages"
+msgstr "Messages"
+
+msgid "Browser"
+msgstr "Navigateur"
+
+msgid "Camera"
+msgstr "Appareil photo"
+
+msgid "Files"
+msgstr "Fichiers"
+
+msgid "Clock"
+msgstr "Horloge"
+
+msgid "Calendar"
+msgstr "Calendrier"
+
+msgid "Notes"
+msgstr "Notes"
+
+msgid "Calculator"
+msgstr "Calculatrice"
+
+msgid "Store"
+msgstr "Boutique"
+
+msgid "Weather"
+msgstr "Météo"
+
+msgid "Music"
+msgstr "Musique"
+
+msgid "Swipe up to unlock"
+msgstr "Balayez vers le haut pour déverrouiller"
+
+msgid "Charging"
+msgstr "En charge"
+
+msgid "No notifications"
+msgstr "Aucune notification"
+
+msgid "Clear all"
+msgstr "Tout effacer"
+
+msgid "Flashlight"
+msgstr "Lampe torche"
+
+msgid "Auto-rotate"
+msgstr "Rotation auto"
+
+msgid "Airplane mode"
+msgstr "Mode avion"
+
+msgid "Dark theme"
+msgstr "Thème sombre"
+
+msgid "Battery Saver"
+msgstr "Économiseur de batterie"
+
+msgid "Night Light"
+msgstr "Éclairage nocturne"
+
+msgid "Remove animations"
+msgstr "Supprimer les animations"
+
+msgid "Gadgets & PC Tools"
+msgstr "Gadgets et outils PC"
+
+msgid "Today"
+msgstr "Aujourd'hui"
+
+msgid "space"
+msgstr "espace"

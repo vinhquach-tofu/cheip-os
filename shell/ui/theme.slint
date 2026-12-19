@@ -78,10 +78,12 @@ export global Theme {
     in property <bool> lite: false;
     // Remove animations (Settings > Accessibility / Developer options): true 0ms everywhere
     in-out property <bool> no-anim: false;
-    // No blurred shadows: femtovg blurs them in extra passes every frame, too slow on the Adreno 305
+    // Android-style Developer Options animation scale (0.0, 0.5, 1.0, 1.5, 2.0)
+    in-out property <float> anim-scale: 1.0;
+    // No blurred shadows: multi-pass FBO blurs stall Adreno 305/504
     in-out property <bool> flat: false;
-    // Lite (phone, software drawing): shorter animations; no-anim: instant 0ms
-    out property <duration> slow: self.no-anim ? 0ms : (self.lite ? 240ms : 300ms);
-    out property <duration> fast: self.no-anim ? 0ms : (self.lite ? 120ms : 160ms);
-    out property <duration> spatial: self.no-anim ? 0ms : (self.lite ? 260ms : 340ms);
+    // Helper duration scaling: 0ms when no-anim or anim-scale == 0
+    out property <duration> slow: (self.no-anim || self.anim-scale <= 0.01) ? 0ms : (self.lite ? 240ms : 300ms) * self.anim-scale;
+    out property <duration> fast: (self.no-anim || self.anim-scale <= 0.01) ? 0ms : (self.lite ? 120ms : 160ms) * self.anim-scale;
+    out property <duration> spatial: (self.no-anim || self.anim-scale <= 0.01) ? 0ms : (self.lite ? 260ms : 340ms) * self.anim-scale;
 }

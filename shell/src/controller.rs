@@ -174,7 +174,8 @@ pub fn supported(id: &str) -> bool {
 }
 
 /// Cheip apps that start out of the home: installed from the Store
-pub const OPTIONAL_APPS: [&str; 8] = ["music", "radio", "weather", "2048", "tower", "novagram", "maps", "code"];
+/// ("code" stays built-in so Linux Terminal & Code always open reliably)
+pub const OPTIONAL_APPS: [&str; 7] = ["music", "radio", "weather", "2048", "tower", "novagram", "maps"];
 
 /// System apps that stay (no "Uninstall"): calls, texts, the clock and
 /// alarms, plus Settings and the Store (without them nothing could be put back)
@@ -869,7 +870,24 @@ pub fn take_screenshot(ui: &AppWindow) {
     });
 }
 
-pub fn on_key(k: crate::keys::Key) {
+pub /// Restore backlight ONLY after Slint renders & flips the first awake frame
+/// (~45 ms), preventing the brief black-backlight flash on double-tap/Power wake.
+fn wake_backlight_after_frame(ui: &AppWindow, live: bool) {
+    ui.window().request_redraw();
+    let w = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(45), move || {
+        let Some(ui) = w.upgrade() else { return };
+        if ui.global::<Shell>().get_screen_off() {
+            return;
+        }
+        if live {
+            sys::set_screen(true);
+        }
+        crate::ctl_bright::screen_on();
+    });
+}
+
+fn on_key(k: crate::keys::Key) {
     let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
     let mut s = st.borrow_mut();
     match k {
@@ -966,8 +984,7 @@ pub fn on_key(k: crate::keys::Key) {
                 crate::keys::SCREEN_IS_OFF.store(false, std::sync::atomic::Ordering::SeqCst);
                 ui.global::<Shell>().set_screen_off(false);
                 exit_aod(&ui);
-                crate::ctl_bright::screen_on();
-                if s.live { sys::set_screen(true); }
+                wake_backlight_after_frame(&ui, s.live);
             }
             ui.global::<Shell>().set_power_menu(true);
         }
@@ -1004,10 +1021,9 @@ pub fn on_key(k: crate::keys::Key) {
                 let g = ui.global::<Shell>();
                 g.set_screen_off(false);
                 exit_aod(&ui);
-                crate::ctl_bright::screen_on();
                 g.set_controls_open(false);
+                wake_backlight_after_frame(&ui, s.live);
                 if s.live {
-                    sys::set_screen(true);
                     std::thread::spawn(|| { sys::helper(&["ui", "on"]); });
                 }
                 drop(s);
@@ -1102,11 +1118,14 @@ pub fn on_key(k: crate::keys::Key) {
                     return;
                 }
             }
-            if s.live {
-                sys::set_screen(!s.screen_off);
-            }
-            if !s.screen_off {
-                crate::ctl_bright::screen_on();
+            if s.screen_off {
+                if s.live {
+                    sys::set_screen(false);
+                }
+            } else {
+                // Render the awake Lock Screen frame first, then illuminate backlight (~45ms)
+                // so double-tap wake never flashes a black lit screen before the UI appears.
+                wake_backlight_after_frame(&ui, s.live);
             }
             // CPU floor: responsive while the screen is on, idle when it is off
             let on = !s.screen_off;
@@ -2457,6 +2476,11 @@ thread_local! {
 /// Picture of the app on screen, a third of the size (240 x 427): one
 /// offscreen render and a read back, taken while the app is still full screen
 fn capture_app(ui: &AppWindow) {
+    // Skip synchronous GPU glReadPixels snapshot when Remove Animations or Lite mode is on
+    // (avoids 60-90 ms UI frame stalls on Adreno 504 under sysmem rendering).
+    if ui.global::<Theme>().get_no_anim() || ui.global::<Theme>().get_lite() {
+        return;
+    }
     let g = ui.global::<Shell>();
     if !g.get_app_open() {
         return;
@@ -2484,14 +2508,13 @@ fn capture_app(ui: &AppWindow) {
     let src = buf.as_slice();
     let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw as u32, th as u32);
     let dst = out.make_mut_slice();
+    // Fast 1-tap subsampling (4x faster on Cortex-A53 than 2x2 average per pixel)
     for y in 0..th {
+        let row = (y * 3) * w;
+        let dst_row = y * tw;
         for x in 0..tw {
-            // average of a 2x2 block inside each 3x3 cell: smooth enough, cheap
-            let (sx, sy) = (x * 3, y * 3);
-            let p = |dx: usize, dy: usize| src[(sy + dy) * w + sx + dx];
-            let (a, b, c, d) = (p(0, 0), p(1, 0), p(0, 1), p(1, 1));
-            let avg = |f: fn(&slint::Rgba8Pixel) -> u8| ((f(&a) as u16 + f(&b) as u16 + f(&c) as u16 + f(&d) as u16) / 4) as u8;
-            dst[y * tw + x] = slint::Rgba8Pixel { r: avg(|p| p.r), g: avg(|p| p.g), b: avg(|p| p.b), a: 255 };
+            let p = src[row + x * 3];
+            dst[dst_row + x] = slint::Rgba8Pixel { r: p.r, g: p.g, b: p.b, a: 255 };
         }
     }
     // a black read back (the GPU gave nothing, or an outside app drawn by
@@ -3452,19 +3475,75 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 ui.global::<Kbd>().invoke_key(t);
             }
         });
-        // On-screen keyboard: every key becomes a real key event for the focused field,
-        // with optional built-in Vietnamese Telex engine when Kbd.vi-mode is enabled.
+        // On-screen keyboard: Android/Gboard-style multi-language layouts & IMEs
+        // (English, Vietnamese Telex/VNI, French AZERTY, German QWERTZ, Spanish,
+        // Russian ЙЦУКЕН, Japanese Romaji->Hiragana, Korean 2-Beolsik Hangul).
         thread_local! {
-            static TELEX: std::cell::RefCell<crate::telex::TelexState> = std::cell::RefCell::new(crate::telex::TelexState::new());
+            static IME: std::cell::RefCell<crate::telex::ImeEngine> = std::cell::RefCell::new(crate::telex::ImeEngine::new());
         }
         let w = ui.as_weak();
         ui.global::<Kbd>().on_toggle_vi(move || {
             let Some(ui) = w.upgrade() else { return };
-            let next = !ui.global::<Kbd>().get_vi_mode();
-            ui.global::<Kbd>().set_vi_mode(next);
-            TELEX.with(|t| t.borrow_mut().reset());
-            remember("kbd_vi", if next { "1" } else { "0" }.into());
-            toast(&ui, if next { "Vietnamese Telex ON" } else { "English keyboard" });
+            let cur = ui.global::<Kbd>().get_active_lang().to_string();
+            let next = if cur == "vi" || cur == "vi_vni" { "en" } else { "vi" };
+            apply_kbd_lang(&ui, next, true);
+            IME.with(|t| t.borrow_mut().reset());
+        });
+        let w = ui.as_weak();
+        ui.global::<Kbd>().on_select_lang(move |code| {
+            let Some(ui) = w.upgrade() else { return };
+            apply_kbd_lang(&ui, code.as_str(), true);
+            IME.with(|t| t.borrow_mut().reset());
+        });
+        let w = ui.as_weak();
+        ui.global::<Kbd>().on_cycle_lang(move |dir| {
+            let Some(ui) = w.upgrade() else { return };
+            let list = kbd_enabled_list();
+            if list.len() <= 1 {
+                toast(&ui, "Add more keyboard languages in Settings → System → Keyboard");
+                return;
+            }
+            let cur = ui.global::<Kbd>().get_active_lang().to_string();
+            let idx = list.iter().position(|c| c == &cur).unwrap_or(0);
+            let n = list.len();
+            let next_idx = if dir < 0 { (idx + n - 1) % n } else { (idx + 1) % n };
+            apply_kbd_lang(&ui, &list[next_idx], true);
+            IME.with(|t| t.borrow_mut().reset());
+        });
+        let w = ui.as_weak();
+        ui.global::<Kbd>().on_toggle_lang_pack(move |code, on| {
+            let Some(ui) = w.upgrade() else { return };
+            let code_s = code.to_string();
+            let mut list = kbd_enabled_list();
+            if on {
+                if !list.iter().any(|c| c == &code_s) {
+                    list.push(code_s.clone());
+                }
+            } else {
+                if list.len() <= 1 && list.iter().any(|c| c == &code_s) {
+                    toast(&ui, "Keep at least one keyboard language enabled");
+                    push_kbd_models(&ui);
+                    return;
+                }
+                list.retain(|c| c != &code_s);
+            }
+            remember("kbd_langs", list.join(","));
+            let cur = ui.global::<Kbd>().get_active_lang().to_string();
+            if !list.iter().any(|c| c == &cur) {
+                if let Some(first) = list.first() {
+                    apply_kbd_lang(&ui, first, false);
+                }
+            } else {
+                push_kbd_models(&ui);
+            }
+            let spec = crate::telex::kbd_spec(&code_s);
+            toast(&ui, &format!("{}: {}", spec.name, if on { "installed" } else { "removed" }));
+        });
+        let w = ui.as_weak();
+        ui.global::<Kbd>().on_set_smart_switch(move |on| {
+            let Some(ui) = w.upgrade() else { return };
+            ui.global::<Kbd>().set_smart_switch(on);
+            remember("kbd_smart", if on { "1" } else { "0" }.into());
         });
         let w = ui.as_weak();
         ui.global::<Kbd>().on_key(move |t| {
@@ -3478,14 +3557,25 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 ui.window().dispatch_event(WindowEvent::KeyPressed { text: s.clone() });
                 ui.window().dispatch_event(WindowEvent::KeyReleased { text: s });
             };
-            if ui.global::<Kbd>().get_vi_mode() {
-                let bs_str: SharedString = slint::platform::Key::Backspace.into();
-                if t == bs_str {
-                    TELEX.with(|x| x.borrow_mut().backspace());
-                    dispatch_one(t);
+            let lang = ui.global::<Kbd>().get_active_lang().to_string();
+            let bs_str: SharedString = slint::platform::Key::Backspace.into();
+            if t == bs_str {
+                let edit = IME.with(|x| x.borrow_mut().backspace(&lang));
+                if let Some(ed) = edit {
+                    for _ in 0..ed.backspaces {
+                        dispatch_one(bs_str.clone());
+                    }
+                    for ch in ed.insert.chars() {
+                        let mut buf = [0u8; 4];
+                        dispatch_one(SharedString::from(ch.encode_utf8(&mut buf)));
+                    }
                     return;
                 }
-                let edit = TELEX.with(|x| x.borrow_mut().feed(t.as_str()));
+                dispatch_one(t);
+                return;
+            }
+            if matches!(lang.as_str(), "vi" | "vi_vni" | "ja" | "ko") {
+                let edit = IME.with(|x| x.borrow_mut().feed(&lang, t.as_str()));
                 if let Some(ed) = edit {
                     for _ in 0..ed.backspaces {
                         dispatch_one(bs_str.clone());
@@ -3498,7 +3588,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                     return;
                 }
             } else {
-                TELEX.with(|x| x.borrow_mut().reset());
+                IME.with(|x| x.borrow_mut().reset());
             }
             dispatch_one(t);
         });
@@ -3938,6 +4028,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             return;
         }
         let found = catalog().into_iter().find(|(a, _, _, _)| a == id.as_str()).or_else(|| match id.as_str() {
+            "code" => Some(("code".into(), "Code".into(), false, None)),
             "waydroid.fullui" => Some(("waydroid.fullui".into(), "Android Desktop".into(), true, None)),
             "com.android.settings" => Some(("com.android.settings".into(), "Android Settings".into(), true, None)),
             "com.android.documentsui" | "com.google.android.documentsui" => Some((id.to_string(), "Android Files".into(), true, None)),
@@ -4829,6 +4920,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         if s.store.data.prefs.get("noanim").map(|v| v == "1").unwrap_or(false) {
             set_no_anim_pref(ui, true);
         }
+        // Android-style animation scale (0.0 / 0.5 / 1.0 / 1.5 / 2.0)
+        if let Some(sc) = s.store.data.prefs.get("anim_scale").and_then(|v| v.parse::<f32>().ok()) {
+            ui.global::<Theme>().set_anim_scale(sc.clamp(0.0, 2.0));
+        }
+        // Flat shadows: default ON on SM-T295 (Adreno 504 sysmem) to eliminate GPU blur stalls
+        let default_flat = crate::update::is_gtolte_device();
+        let flat = s.store.data.prefs.get("flat").map(|v| v == "1").unwrap_or(default_flat);
+        ui.global::<Theme>().set_flat(flat);
         ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").map(|v| v == "1").unwrap_or(true));
         // Battery Saver as the system left it (it survives a reboot)
         let saver = s.live && sys::saver_on();
@@ -4934,7 +5033,21 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         sysg.set_adblock_on(pf("adblock").map(|v| v > 0.5).unwrap_or(false) || std::path::Path::new("/var/lib/cheip/adblock-on").exists());
         sysg.set_charge_limit(pf("charge_limit").map(|v| v as i32).unwrap_or(0));
         sysg.set_perf_profile(pf("perf_profile").map(|v| (v as i32).clamp(0, 2)).unwrap_or(1));
-        ui.global::<Kbd>().set_vi_mode(pf("kbd_vi").map(|v| v > 0.5).unwrap_or(false));
+        let kbd_smart = pf("kbd_smart").map(|v| v > 0.5).unwrap_or(true);
+        ui.global::<Kbd>().set_smart_switch(kbd_smart);
+        let init_lang = s
+            .store
+            .data
+            .prefs
+            .get("kbd_active")
+            .cloned()
+            .unwrap_or_else(|| {
+                if pf("kbd_vi").map(|v| v > 0.5).unwrap_or(false) || s.store.data.prefs.get("lang").map(|l| l == "vi").unwrap_or(false) {
+                    "vi".into()
+                } else {
+                    "en".into()
+                }
+            });
         if let Some(mn) = s.store.data.prefs.get("mini_note") {
             ui.global::<Shell>().set_mini_note(mn.clone().into());
         }
@@ -4963,6 +5076,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             .collect();
         let live = s.live;
         drop(s);
+        apply_kbd_lang(ui, &init_lang, false);
         if let Ok(mut s) = st.try_borrow_mut() {
             for (id, on) in &saved {
                 if let Some(t) = s.toggles.iter_mut().find(|t| t.id == id.as_str()) {
@@ -5160,6 +5274,86 @@ pub fn clip_copied(t: &str) {
     });
 }
 
+
+// ---------- Multi-language keyboard controller ----------
+
+fn kbd_enabled_list() -> Vec<String> {
+    let raw = shared()
+        .and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("kbd_langs").cloned()))
+        .unwrap_or_else(|| "en,vi".into());
+    let mut v: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|c| !c.is_empty() && crate::telex::KBD_LANGS.iter().any(|s| s.code == *c))
+        .map(String::from)
+        .collect();
+    if v.is_empty() {
+        v.push("en".into());
+        v.push("vi".into());
+    }
+    v
+}
+
+pub fn push_kbd_models(ui: &AppWindow) {
+    let enabled = kbd_enabled_list();
+    let cur = ui.global::<Kbd>().get_active_lang().to_string();
+    let avail: Vec<crate::KbdLangItem> = crate::telex::KBD_LANGS
+        .iter()
+        .map(|s| crate::KbdLangItem {
+            code: s.code.into(),
+            name: s.name.into(),
+            sub: s.sub.into(),
+            short: s.short.into(),
+            enabled: enabled.iter().any(|e| e == s.code),
+            active: cur == s.code,
+        })
+        .collect();
+    let active: Vec<crate::KbdLangItem> = avail.iter().filter(|x| x.enabled).cloned().collect();
+    let g = ui.global::<Kbd>();
+    g.set_avail_langs(model(avail));
+    g.set_active_langs(model(active));
+}
+
+pub fn apply_kbd_lang(ui: &AppWindow, code: &str, notify: bool) {
+    let spec = crate::telex::kbd_spec(code);
+    let g = ui.global::<Kbd>();
+    g.set_active_lang(spec.code.into());
+    g.set_active_label(spec.name.into());
+    g.set_active_short(spec.short.into());
+    g.set_vi_mode(spec.code == "vi" || spec.code == "vi_vni");
+    g.set_row1(model(spec.row1.iter().map(|s| SharedString::from(*s)).collect()));
+    g.set_row2(model(spec.row2.iter().map(|s| SharedString::from(*s)).collect()));
+    g.set_row3(model(spec.row3.iter().map(|s| SharedString::from(*s)).collect()));
+    remember("kbd_active", spec.code.into());
+    remember("kbd_vi", if spec.code == "vi" || spec.code == "vi_vni" { "1" } else { "0" }.into());
+    push_kbd_models(ui);
+    if notify {
+        toast(ui, &format!("Keyboard: {}", spec.name));
+    }
+}
+
+/// Smart auto-switch keyboard when the user changes system language in Settings.
+pub fn sync_kbd_for_system_lang(ui: &AppWindow, sys_lang: &str) {
+    if !ui.global::<Kbd>().get_smart_switch() {
+        return;
+    }
+    let target = match sys_lang {
+        "vi" => "vi",
+        "fr" => "fr",
+        "de" => "de",
+        "es" => "es",
+        "ru" => "ru",
+        "ja" => "ja",
+        "ko" => "ko",
+        _ => "en",
+    };
+    let mut enabled = kbd_enabled_list();
+    if !enabled.iter().any(|c| c == target) {
+        enabled.push(target.to_string());
+        remember("kbd_langs", enabled.join(","));
+    }
+    apply_kbd_lang(ui, target, false);
+}
 
 // ---------- SM-T295 super-tablet helpers (0 MB idle RAM) ----------
 

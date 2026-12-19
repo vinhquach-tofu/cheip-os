@@ -1422,6 +1422,9 @@ export global GadgetsG {
     in property <bool> port-busy: false;
     // Custom Waydroid Android Lite Control Center
     in property <string> and-state: "Stopped";
+    in property <bool> and-installed: true;
+    in property <bool> pc-display-on: false;
+    in property <string> pc-display-status: "Off · Tap Start Receiver, then run installer on PC";
     in-out property <bool> and-gpu: true;
     in-out property <bool> and-full-ram: true;
     in-out property <bool> and-adb: false;
@@ -1450,6 +1453,9 @@ export global GadgetsG {
     callback toggle-webdrop(bool);
     callback toggle-mirror(bool);
     callback launch-pc-display();
+    callback stop-pc-display();
+    callback start-pc-hub();
+    callback copy-text(string);
     callback toggle-tether(bool);
     callback pc-media(string);
     callback open-monitor(string);

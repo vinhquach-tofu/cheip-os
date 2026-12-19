@@ -80,7 +80,7 @@ echo ========================================================================
 echo   SETUP COMPLETE!
 echo   1. Open Sunshine Web UI: https://localhost:47990
 echo   2. Select the Virtual Display (1280x800 @ 60 Hz) in Windows Display Settings.
-echo   3. On your Tab A 8.0, open Gadgets -^> PC -^> Secondary Monitor / PC Display
-echo      (or open http://172.16.42.1/mirror on PC to control the tablet!).
+echo   3. On your Tab A 8.0, open Gadgets -^> PC -^> Secondary Monitor / Start 60 FPS
+echo      (or open http://172.16.42.1:8081/mirror on PC to control the tablet!).
 echo ========================================================================
 pause

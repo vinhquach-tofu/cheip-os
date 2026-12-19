@@ -1,0 +1,211 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru\n"
+
+msgid "Settings"
+msgstr "Настройки"
+
+msgid "Network & internet"
+msgstr "Сеть и интернет"
+
+msgid "Connected devices"
+msgstr "Подключённые устройства"
+
+msgid "Apps"
+msgstr "Приложения"
+
+msgid "Notifications"
+msgstr "Уведомления"
+
+msgid "Battery"
+msgstr "Батарея"
+
+msgid "Storage"
+msgstr "Хранилище"
+
+msgid "Sound & vibration"
+msgstr "Звук и вибрация"
+
+msgid "Display & touch"
+msgstr "Экран и касания"
+
+msgid "Wallpaper & home"
+msgstr "Обои и рабочий стол"
+
+msgid "Accessibility"
+msgstr "Спецвозможности"
+
+msgid "Security & lock screen"
+msgstr "Безопасность и блокировка"
+
+msgid "Location"
+msgstr "Местоположение"
+
+msgid "Android apps"
+msgstr "Приложения Android"
+
+msgid "System"
+msgstr "Система"
+
+msgid "Languages, time, reset"
+msgstr "Языки, время, сброс"
+
+msgid "System update"
+msgstr "Обновление системы"
+
+msgid "About "
+msgstr "О устройстве "
+
+msgid "About phone"
+msgstr "Об устройстве"
+
+msgid "Languages"
+msgstr "Языки"
+
+msgid "Keyboard"
+msgstr "Клавиатура"
+
+msgid "Date & time"
+msgstr "Дата и время"
+
+msgid "Developer options"
+msgstr "Для разработчиков"
+
+msgid "Reset options"
+msgstr "Сброс настроек"
+
+msgid "Search settings"
+msgstr "Поиск в настройках"
+
+msgid "Changing language…"
+msgstr "Смена языка…"
+
+msgid "Use Wi-Fi"
+msgstr "Включить Wi-Fi"
+
+msgid "Connected"
+msgstr "Подключено"
+
+msgid "Connect"
+msgstr "Подключить"
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "Power off"
+msgstr "Выключить"
+
+msgid "Restart"
+msgstr "Перезагрузка"
+
+msgid "Lock"
+msgstr "Блокировка"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Next"
+msgstr "Далее"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Paste"
+msgstr "Вставить"
+
+msgid "Cut"
+msgstr "Вырезать"
+
+msgid "Select all"
+msgstr "Выбрать всё"
+
+msgid "Phone"
+msgstr "Телефон"
+
+msgid "Messages"
+msgstr "Сообщения"
+
+msgid "Browser"
+msgstr "Браузер"
+
+msgid "Camera"
+msgstr "Камера"
+
+msgid "Files"
+msgstr "Файлы"
+
+msgid "Clock"
+msgstr "Часы"
+
+msgid "Calendar"
+msgstr "Календарь"
+
+msgid "Notes"
+msgstr "Заметки"
+
+msgid "Calculator"
+msgstr "Калькулятор"
+
+msgid "Store"
+msgstr "Магазин"
+
+msgid "Weather"
+msgstr "Погода"
+
+msgid "Music"
+msgstr "Музыка"
+
+msgid "Swipe up to unlock"
+msgstr "Проведите вверх для разблокировки"
+
+msgid "Charging"
+msgstr "Зарядка"
+
+msgid "No notifications"
+msgstr "Нет уведомлений"
+
+msgid "Clear all"
+msgstr "Очистить всё"
+
+msgid "Flashlight"
+msgstr "Фонарик"
+
+msgid "Auto-rotate"
+msgstr "Автоповорот"
+
+msgid "Airplane mode"
+msgstr "Режим полёта"
+
+msgid "Dark theme"
+msgstr "Тёмная тема"
+
+msgid "Battery Saver"
+msgstr "Энергосбережение"
+
+msgid "Night Light"
+msgstr "Ночной режим"
+
+msgid "Remove animations"
+msgstr "Отключить анимацию"
+
+msgid "Gadgets & PC Tools"
+msgstr "Инструменты и ПК"
+
+msgid "Today"
+msgstr "Сегодня"
+
+msgid "space"
+msgstr "пробел"

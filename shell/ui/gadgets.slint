@@ -55,8 +55,8 @@ export component GadgetsApp inherits Rectangle {
     property <length> rail-w: root.land ? 84px : 0px;
     property <length> bar-h: root.land ? 0px : 80px;
 
-    // Poll live tablet temp / telemetry / PC stats ONLY while this app is open (0 MB idle RAM)
-    Timer { interval: 2s; running: true; triggered => { GadgetsG.refresh-stats(); } }
+    // Poll live tablet temp / telemetry / PC stats ONLY while this app is open (throttled 4s for locked 60 FPS)
+    Timer { interval: 4s; running: true; triggered => { GadgetsG.refresh-stats(); } }
     init => { GadgetsG.refresh-stats(); }
 
     StatusBar { y: 0; width: parent.width; }
@@ -198,35 +198,105 @@ export component GadgetsApp inherits Rectangle {
                 }
             }
 
-            // ==================== TAB 1: PC COMPANION (WEB DROP, MIRROR, SENSORS, MEDIA, MONITOR) ====================
+            // ==================== TAB 1: PC COMPANION (SECONDARY MONITOR, LIVE REMOTE, WEB DROP, SENSORS) ====================
             if GadgetsG.tab == 1: VerticalLayout {
                 spacing: 12px;
+
+                // 1. Secondary Monitor (PC -> Tab 60 FPS) — Crystal-clear 3-step workflow
                 GCard {
-                    height: Sys.webdrop-on ? 104px : 76px;
+                    height: 292px;
                     VerticalLayout {
-                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 3px;
-                        Text { text: @tr("Wi-Fi Web File Drop"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
-                        Text {
-                            text: Sys.webdrop-on ? Sys.webdrop-url : @tr("Off (0 MB RAM) · Toggle on to send/receive files in PC browser");
-                            color: Sys.webdrop-on ? Theme.primary : Theme.on-surface-variant;
-                            font-family: Theme.body; font-size: 13px; wrap: word-wrap;
+                        padding: 16px; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 2px;
+                                Text { text: @tr("Secondary Monitor (PC → Tab 60 FPS)"); color: Theme.primary; font-family: Theme.body; font-size: 15px; font-weight: 700; overflow: elide; }
+                                Text { text: GadgetsG.pc-display-status; color: GadgetsG.pc-display-on ? Theme.primary : Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; wrap: word-wrap; }
+                            }
+                            PillButton {
+                                label: GadgetsG.pc-display-on ? @tr("Stop") : @tr("Start 60 FPS");
+                                icon: GadgetsG.pc-display-on ? Icons.stop : Icons.video-f;
+                                solid: !GadgetsG.pc-display-on;
+                                active: GadgetsG.pc-display-on;
+                                clicked => {
+                                    if (GadgetsG.pc-display-on) { GadgetsG.stop-pc-display(); }
+                                    else { GadgetsG.launch-pc-display(); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 110px; border-radius: 16px; background: Theme.container-lowest;
+                            VerticalLayout {
+                                padding: 12px; spacing: 4px;
+                                Text { text: @tr("How to use on Windows / Linux PC:"); color: Theme.on-surface; font-family: Theme.body; font-size: 12px; font-weight: 700; }
+                                Text { text: @tr("1. Plug USB cable (or same Wi-Fi) & tap 'PC Installer Hub' below"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                                Text { text: @tr("2. Open http://172.16.42.1:8081/pc on PC → download Windows/Linux script"); color: Theme.primary; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                                Text { text: @tr("3. Tap 'Start 60 FPS' above & run script on PC (keeps ADB/SSH intact)"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; height: 42px;
+                            PillButton { label: @tr("PC Installer Hub (:8081/pc)"); icon: Icons.download; active: true; clicked => { GadgetsG.start-pc-hub(); } }
+                            PillButton { label: @tr("Copy Link"); icon: Icons.copy; clicked => { GadgetsG.copy-text("http://172.16.42.1:8081/pc"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; height: 46px;
+                            Field { horizontal-stretch: 1; placeholder: "http://172.16.42.2:3131"; text <=> GadgetsG.monitor-url; accepted(u) => { GadgetsG.open-monitor(u); } }
+                            PillButton { label: @tr("Web View"); icon: Icons.cast-f; clicked => { GadgetsG.open-monitor(GadgetsG.monitor-url); } }
                         }
                     }
-                    Switch { x: parent.width - 68px; y: 22px; on: Sys.webdrop-on; toggled(v) => { GadgetsG.toggle-webdrop(v); } }
                 }
 
+                // 2. Live Screen Mirror & Remote Control (Tab -> PC)
                 GCard {
-                    height: Sys.mirror-on ? 104px : 76px;
+                    height: Sys.mirror-on ? 156px : 96px;
                     VerticalLayout {
-                        x: 18px; width: parent.width - 100px; alignment: center; spacing: 3px;
-                        Text { text: @tr("Live Screen Mirror (Tab → PC)"); color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; }
-                        Text {
-                            text: Sys.mirror-on ? Sys.mirror-url : @tr("Off (0 MB RAM) · Control tablet in PC browser at /mirror & /pc");
-                            color: Sys.mirror-on ? Theme.primary : Theme.on-surface-variant;
-                            font-family: Theme.body; font-size: 13px; wrap: word-wrap;
+                        padding: 16px; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 2px;
+                                Text { text: @tr("Remote Control Tab from PC (Tab → PC)"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 700; }
+                                Text {
+                                    text: Sys.mirror-on ? Sys.mirror-url : @tr("Off (0 MB RAM) · View & control Tab in PC browser (no PC app needed)");
+                                    color: Sys.mirror-on ? Theme.primary : Theme.on-surface-variant;
+                                    font-family: Theme.body; font-size: 12px; wrap: word-wrap;
+                                }
+                            }
+                            Switch { y: 4px; on: Sys.mirror-on; toggled(v) => { GadgetsG.toggle-mirror(v); } }
+                        }
+                        if Sys.mirror-on: HorizontalLayout {
+                            spacing: 8px; height: 38px;
+                            PillButton { label: @tr("Copy USB Mirror URL"); icon: Icons.copy; active: true; clicked => { GadgetsG.copy-text("http://172.16.42.1:8081/mirror"); } }
+                            if GadgetsG.tablet-ip != "": PillButton { label: @tr("Copy Wi-Fi URL"); icon: Icons.wifi-f; clicked => { GadgetsG.copy-text("http://" + GadgetsG.tablet-ip + ":8081/mirror"); } }
                         }
                     }
-                    Switch { x: parent.width - 68px; y: 22px; on: Sys.mirror-on; toggled(v) => { GadgetsG.toggle-mirror(v); } }
+                }
+
+                // 3. Wi-Fi AirDrop-style Web File Drop
+                GCard {
+                    height: Sys.webdrop-on ? 142px : 84px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 2px;
+                                Text { text: @tr("Wi-Fi Web File Drop"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+                                Text {
+                                    text: Sys.webdrop-on ? Sys.webdrop-url : @tr("Off (0 MB RAM) · Send & receive files in any PC/phone browser");
+                                    color: Sys.webdrop-on ? Theme.primary : Theme.on-surface-variant;
+                                    font-family: Theme.body; font-size: 12px; wrap: word-wrap;
+                                }
+                            }
+                            Switch { y: 4px; on: Sys.webdrop-on; toggled(v) => { GadgetsG.toggle-webdrop(v); } }
+                        }
+                        if Sys.webdrop-on: HorizontalLayout {
+                            spacing: 8px; height: 36px;
+                            PillButton { label: @tr("Copy :8080 Link"); icon: Icons.copy; active: true; clicked => { GadgetsG.copy-text(GadgetsG.tablet-ip != "" ? "http://" + GadgetsG.tablet-ip + ":8080" : "http://172.16.42.1:8080"); } }
+                        }
+                    }
                 }
 
                 GCard {
@@ -279,24 +349,6 @@ export component GadgetsApp inherits Rectangle {
                             MacroKey { label: "Vol -"; sub: ""; tap => { GadgetsG.pc-media("voldown"); } }
                             MacroKey { label: "Vol +"; sub: ""; tap => { GadgetsG.pc-media("volup"); } }
                         }
-                    }
-                }
-
-                GCard {
-                    height: 174px;
-                    VerticalLayout {
-                        padding: 16px; spacing: 10px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: @tr("Secondary Monitor (PC → Tab 60 FPS)"); color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            PillButton { label: @tr("60 FPS Receiver"); icon: Icons.video-f; active: true; clicked => { GadgetsG.launch-pc-display(); } }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px; height: 52px;
-                            Field { horizontal-stretch: 1; placeholder: "http://172.16.42.2:3131"; text <=> GadgetsG.monitor-url; accepted(u) => { GadgetsG.open-monitor(u); } }
-                            PillButton { label: @tr("Open"); icon: Icons.cast-f; solid: true; clicked => { GadgetsG.open-monitor(GadgetsG.monitor-url); } }
-                        }
-                        Text { text: @tr("Installers in ~/PC-Companion & http://172.16.42.1/pc"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide; }
                     }
                 }
             }
@@ -447,7 +499,22 @@ export component GadgetsApp inherits Rectangle {
             }
 
             // ==================== TAB 3: CUSTOM WAYDROID ANDROID LITE STUDIO ====================
-            if GadgetsG.tab == 3: VerticalLayout {
+            if GadgetsG.tab == 3 && !GadgetsG.and-installed: VerticalLayout {
+                spacing: 12px;
+                GCard {
+                    height: 148px;
+                    VerticalLayout {
+                        padding: 18px; spacing: 8px; alignment: center;
+                        Text { text: @tr("Waydroid Android is not installed"); color: Theme.primary; font-family: Theme.display; font-size: 18px; font-weight: 600; }
+                        Text {
+                            text: @tr("Android container was removed to keep RAM free and performance smooth on SM-T295. Native Linux apps (Firefox, Chromium, GNOME Web, Code/Terminal) run directly with zero overhead.");
+                            color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            if GadgetsG.tab == 3 && GadgetsG.and-installed: VerticalLayout {
                 spacing: 12px;
 
                 // Status & Container Controls

@@ -86,7 +86,7 @@ export component TwentyApp inherits Rectangle {
                 : t.v == 512 ? Theme.tertiary.darker(0.2)
                 : t.v == 1024 ? Theme.error
                 : Theme.on-surface;
-            drop-shadow-blur: t.v >= 128 ? 10px : 0px;
+            drop-shadow-blur: (!Theme.lite && !Theme.flat && t.v >= 128) ? 10px : 0px;
             drop-shadow-color: t.v >= 128 ? Theme.primary.with-alpha(0.45) : transparent;
             Text {
                 text: t.v;
