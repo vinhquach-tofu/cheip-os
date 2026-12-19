@@ -3566,8 +3566,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                         dispatch_one(bs_str.clone());
                     }
                     for ch in ed.insert.chars() {
-                        let mut buf = [0u8; 4];
-                        dispatch_one(SharedString::from(ch.encode_utf8(&mut buf)));
+                        dispatch_one(SharedString::from(ch));
                     }
                     return;
                 }
@@ -3581,9 +3580,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                         dispatch_one(bs_str.clone());
                     }
                     for ch in ed.insert.chars() {
-                        let mut buf = [0u8; 4];
-                        let encoded: &str = ch.encode_utf8(&mut buf);
-                        dispatch_one(SharedString::from(encoded));
+                        dispatch_one(SharedString::from(ch));
                     }
                     return;
                 }
