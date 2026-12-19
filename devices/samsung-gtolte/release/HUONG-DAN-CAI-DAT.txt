@@ -1,0 +1,49 @@
+========================================================================
+  CHEIP OS FULL ROM — SAMSUNG GALAXY TAB A 8.0 (2019) LTE (SM-T295)
+  BẢN ĐẦY ĐỦ ALL-IN-ONE (Không cần tải bản cũ — Cài 1 lần chạy luôn!)
+========================================================================
+
+Bản này đã tích hợp SẴN toàn bộ thành phần mới nhất:
+  • Kernel Linux 7.2.8-gtolte (Camera HI-846 + GC2375H, LTE SIM/Gọi điện,
+    Bluetooth, Venus H.264, USB NCM/MTP/HID, 60 FPS LCD ILI9881C & JD9367)
+  • Cheip Shell 60 FPS Skia (Tiếng Việt đầy đủ + 10 ngôn ngữ, Bàn phím đa
+    ngôn ngữ Telex/VNI/Nhật/Hàn, Developer Options kiểu Android, Terminal,
+    PC Secondary Monitor 60 FPS & Remote Tab :8081, Smart AOD, Double-Tap)
+  • Toàn bộ script hệ thống mới nhất + Bootloader lk2nd (Binary 6) + vbmeta
+
+------------------------------------------------------------------------
+CÁCH 1: CÀI TRÊN MÁY TÍNH (1-CLICK — DỄ NHẤT CHO MỌI NGƯỜI)
+------------------------------------------------------------------------
+1. Unlock Bootloader (chỉ làm 1 lần duy nhất):
+   - Trong Android: bật OEM Unlocking -> vào Download Mode (giữ Vol+ + Vol-
+     khi cắm cáp USB) -> giữ Vol+ để Unlock.
+2. Nạp lk2nd + vbmeta bằng Odin3 (chỉ làm 1 lần duy nhất):
+   - Mở Odin3, chọn mục AP -> chọn file: odin\lk2nd-gtolte-vbmeta-odin.tar
+   - Nhấn Start.
+3. Cài Cheip OS 1 chạm:
+   - Giữ Nguồn + Giảm âm lượng (Power + Vol-) để vào màn hình lk2nd Fastboot.
+   - Chạy file:
+       • Windows: nhấp đúp 1-Click-Install-Windows.bat
+       • Linux/Mac: chạy ./1-Click-Install-Linux.sh
+   - Nhấn Y -> đợi 1–2 phút máy tự khởi động vào Cheip OS!
+
+------------------------------------------------------------------------
+CÁCH 2: FLASH 1 FILE ZIP TRONG TWRP (KHÔNG CẦN PC / KHÔNG CẦN FASTBOOT)
+------------------------------------------------------------------------
+Nếu máy đã có TWRP Recovery:
+1. Tải file: Cheip-OS-SM-T295-TWRP-Flashable-Latest.zip
+2. Chép file ZIP vào Thẻ nhớ MicroSD hoặc USB-OTG (KHÔNG để trong bộ nhớ
+   trong /sdcard vì cài Cheip OS sẽ ghi đè phân vùng userdata!), HOẶC
+   dùng PC chạy: adb sideload Cheip-OS-SM-T295-TWRP-Flashable-Latest.zip
+3. Trong TWRP: Install -> chọn ZIP -> Swipe to Confirm Flash -> Reboot System!
+   (ZIP tự động nạp cache + userdata + lk2nd và tự nhận màn hình JD9367/ILI9881C!)
+   * Muốn quay lại TWRP bất cứ lúc nào: giữ Nguồn + Tăng âm lượng (Power + Vol+).
+
+------------------------------------------------------------------------
+THÔNG TIN ĐĂNG NHẬP & MẸO DÙNG NHANH
+------------------------------------------------------------------------
+• Mã PIN mở khóa & Mật khẩu SSH/doas mặc định: 147147
+• Đổi sang Tiếng Việt: Settings -> System -> Languages -> Tiếng Việt
+• Thêm/đổi bàn phím: Cài đặt -> Hệ thống -> Bàn phím (vuốt thanh Space để đổi)
+• Cập nhật sau này: Cài đặt -> Hệ thống -> Cập nhật (1 chạm Wi-Fi OTA!)
+• SSH qua USB: ssh cheip@172.16.42.1 (Windows chọn driver Microsoft UsbNcm)

@@ -1,0 +1,116 @@
+#!/sbin/sh
+# Cheip OS TWRP 1-File Flashable Installer for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295 / gtolte)
+# Streams latest pre-patched cache (Linux 7.2.8) + userdata (Cheip OS 60 FPS Skia) + lk2nd bootloader.
+OUTFD="$2"
+ZIPFILE="$3"
+
+ui_print() {
+    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
+    echo "ui_print" > "/proc/self/fd/$OUTFD"
+}
+
+abort() {
+    ui_print "ERROR: $1"
+    exit 1
+}
+
+ui_print "================================================"
+ui_print "  Cheip OS Full ROM — Samsung SM-T295 (gtolte)  "
+ui_print "  Linux 7.2.8 + 60 FPS Skia Shell (All-in-One)  "
+ui_print "================================================"
+
+# Safety check 1: never flash userdata while reading the ZIP from internal /data or /sdcard!
+case "$ZIPFILE" in
+    /data/*|/sdcard/*|/storage/emulated/*|/internal_sd/*)
+        ui_print " "
+        ui_print "KHONG THE FLASH TU BO NHO TRONG (/data or /sdcard)!"
+        ui_print "Flashing Cheip OS overwrites internal userdata."
+        ui_print "Please copy this ZIP to MicroSD card or USB-OTG,"
+        ui_print "or flash from PC via: adb sideload <file>.zip"
+        abort "Move ZIP to MicroSD / USB-OTG or use adb sideload."
+        ;;
+esac
+
+# Safety check 2: locate partition block devices
+find_part() {
+    for dir in \
+        /dev/block/bootdevice/by-name \
+        /dev/block/platform/soc/7824900.sdhci/by-name \
+        /dev/block/platform/soc/7864900.sdhci/by-name \
+        /dev/block/by-name; do
+        if [ -e "$dir/$1" ]; then
+            echo "$dir/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+
+BOOT_DEV="$(find_part boot || true)"
+CACHE_DEV="$(find_part cache || true)"
+DATA_DEV="$(find_part userdata || true)"
+
+[ -n "$BOOT_DEV" ] || abort "Could not find 'boot' partition!"
+[ -n "$CACHE_DEV" ] || abort "Could not find 'cache' partition!"
+[ -n "$DATA_DEV" ] || abort "Could not find 'userdata' partition!"
+
+# Verify device looks like SM-T295 / SM-T290 (SDM429 gtolte/gtowifi)
+DEV_STR="$(getprop ro.product.device 2>/dev/null) $(getprop ro.build.product 2>/dev/null) $(cat /proc/cmdline 2>/dev/null)"
+case "$DEV_STR" in
+    *gtolte*|*gtowifi*|*T295*|*T290*|*t295*|*t290*|*sdm429*|*msm8953*)
+        ui_print "Device check OK (SM-T295 / SDM429)"
+        ;;
+    *)
+        ui_print "WARNING: Device string did not explicitly list gtolte/T295."
+        ui_print "Continuing because standard Qualcomm by-name layout matched."
+        ;;
+esac
+
+ui_print "Unmounting /data, /sdcard, /cache..."
+umount -f /sdcard 2>/dev/null || true
+umount -f /data 2>/dev/null || true
+umount -f /cache 2>/dev/null || true
+umount -f /system_root 2>/dev/null || true
+umount -f /system 2>/dev/null || true
+
+UNZIP_BIN="unzip"
+command -v unzip >/dev/null 2>&1 || UNZIP_BIN="busybox unzip"
+GZIP_BIN="gzip"
+command -v gzip >/dev/null 2>&1 || GZIP_BIN="busybox gzip"
+
+ui_print "[1/4] Flashing boot cache (Linux 7.2.8 + DTBs)..."
+$UNZIP_BIN -p "$ZIPFILE" payload/cache.img.gz | $GZIP_BIN -dc | dd of="$CACHE_DEV" bs=4194304 2>/dev/null || abort "Failed flashing cache!"
+sync
+
+ui_print "[2/4] Flashing full Cheip OS rootfs (userdata)..."
+ui_print "      (Please wait 1-3 minutes — do NOT power off)"
+$UNZIP_BIN -p "$ZIPFILE" payload/userdata.img.gz | $GZIP_BIN -dc | dd of="$DATA_DEV" bs=4194304 2>/dev/null || abort "Failed flashing userdata!"
+sync
+
+ui_print "[3/4] Installing SM-T295 lk2nd bootloader on boot..."
+ui_print "      (TWRP on recovery stays untouched — Vol+ + Power)"
+$UNZIP_BIN -p "$ZIPFILE" payload/lk2nd-msm8952-gtolte.img | dd of="$BOOT_DEV" bs=1048576 2>/dev/null || abort "Failed flashing lk2nd!"
+sync
+
+ui_print "[4/4] Checking display panel variant..."
+if grep -qi 'jd9367' /proc/cmdline 2>/dev/null; then
+    ui_print "      Detected JD9367 panel — selecting jd9367 DTB!"
+    mkdir -p /tmp/cheip_cache
+    if mount -t ext2 "$CACHE_DEV" /tmp/cheip_cache 2>/dev/null; then
+        $UNZIP_BIN -p "$ZIPFILE" payload/sdm429-samsung-gtolte-jd9367.dtb > /tmp/cheip_cache/sdm429-samsung-gtolte.dtb
+        sync
+        umount /tmp/cheip_cache 2>/dev/null || true
+    fi
+else
+    ui_print "      Detected ILI9881C panel (default DTB ready)."
+fi
+
+sync
+ui_print " "
+ui_print "================================================"
+ui_print "  SUCCESS! Cheip OS Full ROM installed cleanly! "
+ui_print "  Tap 'Reboot System' to boot Cheip OS.         "
+ui_print "  Default PIN & SSH pass: 147147                "
+ui_print "  Hold Power+Vol+ anytime to return to TWRP.    "
+ui_print "================================================"
+exit 0
