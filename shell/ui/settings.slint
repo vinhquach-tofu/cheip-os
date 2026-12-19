@@ -614,7 +614,6 @@ export component SettingsApp inherits Rectangle {
     if Settings.page == "aod": Page {
         x: root.pane-x; width: root.pane-w;
         title: @tr("Always-On Display");
-        back => { Settings.back(); }
         // Live Mini-AOD Preview card
         aod-prev := Rectangle {
             property <color> ac: Sys.aod-color == 0 ? #eef2f7

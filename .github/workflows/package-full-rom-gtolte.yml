@@ -126,33 +126,49 @@ jobs:
           }
           trap cleanup EXIT
 
-          # Repair backup GPT header to match trimmed image file size before parsing
-          sgdisk -e work/userdata.raw >/dev/null 2>&1 || true
-
           read_parts() {
             python3 - work/userdata.raw << 'PY'
           import pathlib, struct, sys
           p = pathlib.Path(sys.argv[1])
           with p.open('rb') as f:
-              f.seek(512)
-              hdr = f.read(92)
-              if len(hdr) >= 92 and hdr[:8] == b'EFI PART':
-                  part_lba = struct.unpack_from('<Q', hdr, 72)[0]
-                  num_parts = struct.unpack_from('<I', hdr, 80)[0]
-                  ent_sz = struct.unpack_from('<I', hdr, 84)[0]
-                  f.seek(part_lba * 512)
-                  raw = f.read(num_parts * ent_sz)
+              head = f.read(16384)
+              # 1. Check GPT (512B or 4096B sector)
+              for sec in (512, 4096):
+                  if len(head) >= sec + 92 and head[sec:sec+8] == b'EFI PART':
+                      part_lba = struct.unpack_from('<Q', head, sec + 72)[0]
+                      num_parts = struct.unpack_from('<I', head, sec + 80)[0]
+                      ent_sz = struct.unpack_from('<I', head, sec + 84)[0]
+                      f.seek(part_lba * sec)
+                      raw = f.read(num_parts * ent_sz)
+                      parts = []
+                      for i in range(num_parts):
+                          e = raw[i*ent_sz:(i+1)*ent_sz]
+                          if len(e) < 56 or e[:16] == b'\x00' * 16:
+                              continue
+                          first_lba, last_lba = struct.unpack_from('<QQ', e, 32)
+                          if last_lba >= first_lba:
+                              parts.append((first_lba * sec, (last_lba - first_lba + 1) * sec))
+                      if len(parts) >= 2:
+                          print(f"GPT {parts[0][0]} {parts[0][1]} {parts[1][0]} {parts[1][1]}")
+                          sys.exit(0)
+              # 2. Check DOS/MBR partition table (standard pmOS subpartitions)
+              if len(head) >= 512 and head[510:512] == b'\x55\xaa':
                   parts = []
-                  for i in range(num_parts):
-                      e = raw[i*ent_sz:(i+1)*ent_sz]
-                      if len(e) < 56 or e[:16] == b'\x00' * 16:
-                          continue
-                      first_lba, last_lba = struct.unpack_from('<QQ', e, 32)
-                      if last_lba >= first_lba:
-                          parts.append((first_lba * 512, (last_lba - first_lba + 1) * 512))
+                  for i in range(4):
+                      e = head[446 + i*16 : 446 + (i+1)*16]
+                      ptype = e[4]
+                      start, count = struct.unpack_from('<II', e, 8)
+                      if ptype not in (0, 0xee) and count > 0:
+                          parts.append((start * 512, count * 512))
                   if len(parts) >= 2:
-                      print(f"GPT {parts[0][0]} {parts[0][1]} {parts[1][0]} {parts[1][1]}")
+                      print(f"MBR {parts[0][0]} {parts[0][1]} {parts[1][0]} {parts[1][1]}")
                       sys.exit(0)
+              # 3. Check raw ext2/ext4 superblock at 1024+56 = 1080
+              if len(head) >= 1082 and head[1080:1082] == b'\x53\xef':
+                  print('SINGLE')
+                  sys.exit(0)
+              # Diagnostic fallback
+              print(f"UNKNOWN sig510={head[510:512].hex()} lba1={head[512:520].hex()} ext={head[1080:1082].hex()}", file=sys.stderr)
           print('SINGLE')
           PY
           }
@@ -160,8 +176,8 @@ jobs:
           PART_INFO="$(read_parts)"
           echo "userdata layout: $PART_INFO"
 
-          if echo "$PART_INFO" | grep -q '^GPT '; then
-            read -r _ P1_OFF P1_SZ P2_OFF P2_SZ << EOF
+          if echo "$PART_INFO" | grep -qE '^(GPT|MBR) '; then
+            read -r PTYPE P1_OFF P1_SZ P2_OFF P2_SZ << EOF
           $PART_INFO
           EOF
             LOOP_P2=$(sudo losetup -f --show -o "$P2_OFF" --sizelimit "$P2_SZ" work/userdata.raw)
@@ -174,10 +190,10 @@ jobs:
               sudo losetup -d "$LOOP_P2"
               LOOP_P2=""
               truncate -s +256M work/userdata.raw
-              sgdisk -e work/userdata.raw >/dev/null
+              [ "$PTYPE" = "GPT" ] && sgdisk -e work/userdata.raw >/dev/null || true
               parted -s work/userdata.raw resizepart 2 100%
               PART_INFO="$(read_parts)"
-              read -r _ P1_OFF P1_SZ P2_OFF P2_SZ << EOF
+              read -r PTYPE P1_OFF P1_SZ P2_OFF P2_SZ << EOF
           $PART_INFO
           EOF
               LOOP_P2=$(sudo losetup -f --show -o "$P2_OFF" --sizelimit "$P2_SZ" work/userdata.raw)
