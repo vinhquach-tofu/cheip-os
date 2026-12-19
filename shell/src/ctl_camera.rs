@@ -18,6 +18,8 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicBool = AtomicBool::new(false);
 /// The microphone works in recordings (off after one failed)
 static REC_AUDIO: AtomicBool = AtomicBool::new(true);
+/// Hardware Venus H.264 encoder works (auto-falls back to openh264enc if a pipeline fails)
+static HW_ENC_OK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Default)]
 struct St {
@@ -31,6 +33,7 @@ struct St {
     retry_at: Option<Instant>,
     rec_path: Option<PathBuf>,
     rec_audio: bool,
+    rec_hw: bool,
 }
 
 thread_local! {
@@ -109,7 +112,8 @@ fn start_preview(ui: &AppWindow, s: &mut St) {
     }
     s.ui_rot = crate::ctl_rotate::current();
     let rot = total_rot(&cam, s.ui_rot);
-    match Preview::start(&cam, rot, cam.front, None, on_frame) {
+    let res = ui.global::<Cam>().get_vid_res();
+    match Preview::start(&cam, rot, cam.front, res, None, on_frame) {
         Ok(p) => {
             s.preview = Some(p);
             s.retry_at = None;
@@ -133,22 +137,29 @@ fn start_recording(ui: &AppWindow, s: &mut St) {
     let path = camera::new_path("Videos", "VID", "mp4");
     s.ui_rot = crate::ctl_rotate::current();
     let rot = total_rot(&cam, s.ui_rot);
-    let audio = REC_AUDIO.load(Ordering::Relaxed) && crate::perms::allowed("camera", "mic");
-    let rec = Rec { path: &path, rot, audio };
-    match Preview::start(&cam, rot, cam.front, Some(rec), on_frame) {
+    let c = ui.global::<Cam>();
+    let res = c.get_vid_res();
+    let qual = c.get_vid_qual();
+    let hw_enc = c.get_hw_enc() && HW_ENC_OK.load(Ordering::Relaxed);
+    let audio = c.get_rec_mic() && REC_AUDIO.load(Ordering::Relaxed) && crate::perms::allowed("camera", "mic");
+    let rec = Rec { path: &path, rot, audio, res, qual, hw_enc };
+    match Preview::start(&cam, rot, cam.front, res, Some(rec), on_frame) {
         Ok(p) => {
-            eprintln!("camera: recording {} (audio {audio})", path.display());
+            eprintln!("camera: recording {} (audio {audio}, hw {hw_enc}, res {res}, qual {qual})", path.display());
             s.preview = Some(p);
             s.rec_path = Some(path);
             s.rec_audio = audio;
-            let c = ui.global::<Cam>();
+            s.rec_hw = hw_enc;
             c.set_recording(true);
             c.set_rec_time("0:00".into());
         }
         Err(e) => {
             eprintln!("camera: recording did not start: {e}");
             let _ = std::fs::remove_file(&path);
-            if audio {
+            if hw_enc {
+                HW_ENC_OK.store(false, Ordering::Relaxed);
+                start_recording(ui, s);
+            } else if audio {
                 // most likely the microphone: try again without it
                 REC_AUDIO.store(false, Ordering::Relaxed);
                 start_recording(ui, s);
@@ -230,7 +241,16 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
 }
 
 fn pref_i(key: &str) -> i32 {
-    crate::controller::shared().and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get(key).and_then(|v| v.parse().ok()))).unwrap_or(0)
+    pref_i_def(key, 0)
+}
+
+fn pref_i_def(key: &str, def: i32) -> i32 {
+    crate::controller::shared().and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get(key).and_then(|v| v.parse().ok()))).unwrap_or(def)
+}
+
+/// Restart live preview (called when Camera resolution changes in Camera Settings)
+pub fn restart_preview() {
+    ST.with(|st| stop_preview(&mut st.borrow_mut()));
 }
 
 fn set_pref_i(key: &str, v: i32) {
@@ -307,8 +327,18 @@ fn tick() {
         if let Some((err, recording, elapsed)) = running {
             if let Some(e) = err {
                 eprintln!("camera: {e}");
-                let early = recording && s.rec_audio && elapsed < Duration::from_secs(3);
-                if early {
+                let early_hw = recording && s.rec_hw && elapsed < Duration::from_secs(3);
+                let early_audio = recording && s.rec_audio && elapsed < Duration::from_secs(3);
+                if early_hw {
+                    // Hardware Venus pipeline rejected caps/buffer: retry smoothly with openh264enc
+                    HW_ENC_OK.store(false, Ordering::Relaxed);
+                    let path = s.rec_path.take();
+                    s.preview.take();
+                    if let Some(path) = path {
+                        let _ = std::fs::remove_file(path);
+                    }
+                    start_recording(&ui, &mut s);
+                } else if early_audio {
                     // the microphone failed: the same video again without sound
                     REC_AUDIO.store(false, Ordering::Relaxed);
                     let path = s.rec_path.take();
@@ -415,8 +445,22 @@ pub fn wire(ui: &AppWindow, live: bool) {
     });
     c.set_timer(match pref_i("cam_timer") { 3 => 3, 10 => 10, _ => 0 });
     c.set_aspect(pref_i("cam_aspect").clamp(0, 1));
+    c.set_vid_res(pref_i_def("cam_res", 1).clamp(0, 2));
+    c.set_vid_qual(pref_i_def("cam_vqual", 1).clamp(0, 2));
+    c.set_hw_enc(pref_i_def("cam_hwenc", 1) != 0);
+    c.set_rec_mic(pref_i_def("cam_mic", 1) != 0);
     c.set_grid(pref_i("cam_grid") == 1);
     c.set_level(pref_i("cam_level") == 1);
+    c.on_vid_res_next(|| {
+        let Some(ui) = ui_handle() else { return };
+        let c = ui.global::<Cam>();
+        let next = (c.get_vid_res() + 1) % 3;
+        c.set_vid_res(next);
+        set_pref_i("cam_res", next);
+        ST.with(|st| stop_preview(&mut st.borrow_mut()));
+        let lbl = match next { 0 => "Video: 480p (Smooth)", 2 => "Video: 960p (Sharp)", _ => "Video: 720p (Balanced)" };
+        crate::controller::toast(&ui, lbl);
+    });
     c.on_timer_next(|| {
         let Some(ui) = ui_handle() else { return };
         let c = ui.global::<Cam>();

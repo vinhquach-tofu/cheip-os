@@ -273,6 +273,11 @@ fn tick() {
     let smart = sysg.get_smart_rotate();
     let sh = ui.global::<Shell>();
     SCREEN_ON.store(!sh.get_screen_off(), Ordering::Relaxed);
+    // Freeze orientation while screen is off: never snap back to Portrait or drop
+    // manual lock so waking a landscape tablet wakes immediately in landscape!
+    if sh.get_screen_off() {
+        return;
+    }
     // Keep orientation locked while the on-screen keyboard is open so typing never spins the layout
     if sh.get_kb_open() {
         if sh.get_rot_hint_shown() {
@@ -381,8 +386,16 @@ fn ensure_timer() {
     });
 }
 
-/// Switch auto-rotate on or off (quick settings tile, Display settings)
+/// Switch auto-rotate on or off (quick settings tile, Display settings).
+/// Turning Auto-rotate OFF locks the CURRENT orientation (portrait or landscape)
+/// instead of snapping back to portrait; turning it ON resumes sensor tracking.
 pub fn set(ui: &AppWindow, on: bool) {
+    if on {
+        MANUAL.store(u32::MAX, Ordering::Relaxed);
+    } else {
+        let cur = NOW.with(|n| n.get());
+        MANUAL.store(cur, Ordering::Relaxed);
+    }
     ui.global::<Sys>().set_auto_rotate(on);
     remember("autorotate", if on { "1" } else { "0" }.into());
     apply(ui, on);
@@ -407,8 +420,5 @@ pub fn apply(ui: &AppWindow, on: bool) {
     if !on {
         ui.global::<Shell>().set_rot_hint_shown(false);
         LAST_HINT_DEG.with(|d| d.set(u32::MAX));
-        if MANUAL.load(Ordering::Relaxed) == u32::MAX {
-            turn(ui, 0);
-        }
     }
 }

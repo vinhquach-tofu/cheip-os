@@ -408,15 +408,27 @@ mod real {
         gst::Caps::builder("video/x-raw").field("format", "RGBA").field("width", w as i32).field("height", h as i32).build()
     }
 
-    fn preview_caps() -> gst::Caps {
-        // Prefer crisp 4:3 resolutions where CPU SoftISP + natural CCM runs at ~25-30 fps
-        "video/x-raw,format=RGBA,width=960,height=720;\
-         video/x-raw,format=RGBA,width=800,height=600;\
-         video/x-raw,format=RGBA,width=1024,height=768;\
-         video/x-raw,format=RGBA,width=1280,height=960;\
-         video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];\
-         video/x-raw,format=RGBA"
-            .parse()
+    fn preview_caps(res: i32) -> gst::Caps {
+        // Choose SoftISP resolution tier: 0=480p Smooth, 1=720p Balanced, 2=960p Sharp
+        let spec = match res {
+            0 => "video/x-raw,format=RGBA,width=640,height=480;\
+                  video/x-raw,format=RGBA,width=800,height=600;\
+                  video/x-raw,format=RGBA,width=960,height=720;\
+                  video/x-raw,format=RGBA,width=[320,1280],height=[240,960];\
+                  video/x-raw,format=RGBA",
+            2 => "video/x-raw,format=RGBA,width=1280,height=960;\
+                  video/x-raw,format=RGBA,width=1024,height=768;\
+                  video/x-raw,format=RGBA,width=960,height=720;\
+                  video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];\
+                  video/x-raw,format=RGBA",
+            _ => "video/x-raw,format=RGBA,width=960,height=720;\
+                  video/x-raw,format=RGBA,width=800,height=600;\
+                  video/x-raw,format=RGBA,width=640,height=480;\
+                  video/x-raw,format=RGBA,width=1024,height=768;\
+                  video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];\
+                  video/x-raw,format=RGBA",
+        };
+        spec.parse()
             .unwrap_or_else(|_| gst::Caps::builder("video/x-raw").field("format", "RGBA").build())
     }
 
@@ -457,12 +469,18 @@ mod real {
         /// Degrees clockwise for the file
         pub rot: u32,
         pub audio: bool,
+        /// 0 = 480p Smooth, 1 = 720p Balanced, 2 = 960p Sharp
+        pub res: i32,
+        /// 0 = Low 1.5 Mbps, 1 = Medium 3 Mbps, 2 = High 5 Mbps
+        pub qual: i32,
+        /// Prefer Qualcomm Venus hardware H.264 encoder (v4l2h264enc) when available
+        pub hw_enc: bool,
     }
 
     impl Preview {
         /// `rot` clockwise and `mirror` for the screen; with `rec`, the file
         /// gets its own turned (never mirrored) copy of the frames
-        pub fn start<F>(cam: &CamInfo, rot: u32, mirror: bool, rec: Option<Rec>, on_frame: F) -> Result<Self, String>
+        pub fn start<F>(cam: &CamInfo, rot: u32, mirror: bool, res: i32, rec: Option<Rec>, on_frame: F) -> Result<Self, String>
         where
             F: Fn(u32, u32, Vec<u8>) + Send + Sync + 'static,
         {
@@ -473,7 +491,8 @@ mod real {
             let src = source(cam)?;
             let pconv = make("videoconvert")?;
             let caps = make("capsfilter")?;
-            caps.set_property("caps", preview_caps());
+            let eff_res = rec.as_ref().map(|r| r.res).unwrap_or(res);
+            caps.set_property("caps", preview_caps(eff_res));
             let flip = make("videoflip")?;
             flip.set_property_from_str("method", flip_method(rot, mirror));
             let lens = if !cam.front {
@@ -501,25 +520,57 @@ mod real {
                 q1.set_property_from_str("leaky", "downstream");
                 q1.set_property("max-size-buffers", 2u32);
                 let q2 = make("queue")?;
-                q2.set_property("max-size-time", 2_000_000_000u64);
-                q2.set_property("max-size-buffers", 0u32);
+                // Bounded leaky encode queue keeps live preview smooth even on CPU spikes
+                q2.set_property_from_str("leaky", "downstream");
+                q2.set_property("max-size-buffers", 4u32);
+                q2.set_property("max-size-time", 0u64);
                 q2.set_property("max-size-bytes", 0u32);
-                let vflip = make("videoflip")?;
-                vflip.set_property_from_str("method", flip_method(r.rot, false));
                 let conv = make("videoconvert")?;
-                let i420 = make("capsfilter")?;
-                i420.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
-                let enc = make("openh264enc")?;
-                enc.set_property("bitrate", 8_000_000u32);
-                enc.set_property_from_str("complexity", "low");
+                let fmt_caps = make("capsfilter")?;
+                let bitrate: u32 = match r.qual {
+                    0 => 1_500_000,
+                    2 => 5_000_000,
+                    _ => 3_000_000,
+                };
+                // Try Qualcomm Venus hardware H.264 encoder first (0% CPU encoding load!)
+                let hw_try = if r.hw_enc { make("v4l2h264enc").ok() } else { None };
+                let enc = if let Some(hw) = hw_try {
+                    fmt_caps.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "NV12").build());
+                    eprintln!("camera: video encoder = v4l2h264enc (hardware Venus, {} kbps)", bitrate / 1000);
+                    hw
+                } else {
+                    fmt_caps.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
+                    let sw = make("openh264enc")?;
+                    sw.set_property("bitrate", bitrate);
+                    sw.set_property_from_str("complexity", "low");
+                    if sw.find_property("multi-thread").is_some() {
+                        sw.set_property("multi-thread", 2u32);
+                    }
+                    if sw.find_property("gop-size").is_some() {
+                        sw.set_property("gop-size", 30u32);
+                    }
+                    eprintln!("camera: video encoder = openh264enc (2 threads, {} kbps)", bitrate / 1000);
+                    sw
+                };
                 let parse = make("h264parse")?;
                 let mux = make("mp4mux")?;
                 let file = make("filesink")?;
                 file.set_property("location", r.path.to_string_lossy().to_string());
-                pipe.add_many([&tee, &q1, &q2, &vflip, &conv, &i420, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
-                gst::Element::link_many([&src, &pconv, &caps, &tee]).map_err(|e| e.to_string())?;
-                gst::Element::link_many([&tee, &q1, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
-                gst::Element::link_many([&tee, &q2, &vflip, &conv, &i420, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
+                let share_flip = !mirror && r.rot == rot;
+                if share_flip {
+                    // Rear camera: flip ONCE before tee instead of running two CPU videoflips!
+                    pipe.add_many([&tee, &q1, &q2, &conv, &fmt_caps, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&src, &pconv, &caps, &flip, &tee]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&tee, &q1, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&tee, &q2, &conv, &fmt_caps, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
+                } else {
+                    let vflip = make("videoflip")?;
+                    vflip.set_property_from_str("method", flip_method(r.rot, false));
+                    pipe.add_many([&tee, &q1, &q2, &vflip, &conv, &fmt_caps, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&src, &pconv, &caps, &tee]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&tee, &q1, &flip, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&tee, &q2, &vflip, &conv, &fmt_caps, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
+                }
                 mux.link(&file).map_err(|e| e.to_string())?;
                 if r.audio {
                     let asrc = make("alsasrc")?;

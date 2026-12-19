@@ -558,13 +558,18 @@ export component SettingsApp inherits Rectangle {
             on: Sys.double-tap-sleep; toggled(v) => { Settings.row-toggled("p:dt_sleep", v); }
         }
         SwitchItem {
-            label: @tr("Double-tap to wake and unlock");
-            detail: @tr("Tap twice on the turned-off screen before deep sleep");
+            label: @tr("Double-tap to wake lock screen");
+            detail: @tr("Tap twice on the off screen to wake onto Lock screen");
             on: Sys.double-tap-wake; toggled(v) => { Settings.row-toggled("p:dt_wake", v); }
         }
         SwitchItem {
+            label: @tr("Smart Always-On Display (AOD)");
+            detail: @tr("Dim clock & alerts on tap/lock (15s on battery, stays on while charging)");
+            on: Sys.smart-aod; toggled(v) => { Settings.row-toggled("p:smart_aod", v); }
+        }
+        SwitchItem {
             last: true; label: @tr("Smart pocket mode");
-            detail: @tr("Uses proximity sensor to block accidental double-tap wake");
+            detail: @tr("Uses proximity sensor to pause AOD & block accidental wake");
             on: Sys.pocket-mode; toggled(v) => { Settings.row-toggled("p:pocket_mode", v); }
         }
         Header { text: @tr("   StandBy & Bedtime"); }
@@ -1086,11 +1091,61 @@ export component SettingsApp inherits Rectangle {
             height: (Sys.tablet ? 84px : 124px) + 8px; content-width: Style.wallpapers.length * (self.tw + 8px) + 8px;
             for w[i] in Style.wallpapers: Rectangle {
                 x: 4px + i * (parent.tw + 8px); y: 4px; width: parent.tw; height: Sys.tablet ? 84px : 124px;
-                border-radius: i == Style.wallpaper ? 28px : 16px; clip: true;
-                border-width: i == Style.wallpaper ? 3px : 0px; border-color: Theme.primary;
-                animate border-radius { duration: 380ms; easing: spring(0.3); }
+                border-radius: i == Style.wallpaper && Style.custom-home-name == "" ? 28px : 16px; clip: true;
+                border-width: i == Style.wallpaper && Style.custom-home-name == "" ? 3px : 0px; border-color: Theme.primary;
+                animate border-radius { duration: Theme.no-anim ? 0ms : 380ms; easing: spring(0.3); }
                 Image { width: parent.width; height: parent.height; source: w; image-fit: cover; }
                 TouchArea { clicked => { Style.set-wallpaper(i); } }
+            }
+        }
+        Header { text: @tr("   Custom photos (Home & Lock screen)"); }
+        GroupItem {
+            first: true; last: true;
+            height: 92px + (Style.photo-choices.length == 0 ? 44px : min(8, Style.photo-choices.length) * 52px);
+            VerticalLayout {
+                x: 16px; y: 12px; width: parent.width - 32px; spacing: 8px;
+                HorizontalLayout {
+                    height: 36px; spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        Text {
+                            text: @tr("Home: ") + (Style.custom-home-name != "" ? Style.custom-home-name : @tr("Built-in"));
+                            color: Theme.on-surface; font-family: Theme.body; font-size: 13px; font-weight: 600; overflow: elide;
+                        }
+                        Text {
+                            text: @tr("Lock screen: ") + (Style.custom-lock-name != "" ? Style.custom-lock-name : @tr("Same as Home"));
+                            color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; overflow: elide;
+                        }
+                    }
+                    PillButton { height: 34px; pad: 12px; label: @tr("Refresh"); active: true; clicked => { Style.refresh-photos(); } }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    if Style.custom-home-name != "": PillButton { height: 30px; pad: 12px; label: @tr("Reset Home"); clicked => { Style.clear-custom-wall(0); } }
+                    if Style.custom-lock-name != "": PillButton { height: 30px; pad: 12px; label: @tr("Reset Lock"); clicked => { Style.clear-custom-wall(1); } }
+                    if Style.custom-home-name == "" && Style.custom-lock-name == "": Text {
+                        text: @tr("Pick any photo from Pictures, Downloads or DCIM");
+                        color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; vertical-alignment: center; overflow: elide;
+                    }
+                }
+                if Style.photo-choices.length == 0: Text {
+                    height: 34px;
+                    text: @tr("No photos found yet — save images in Pictures or Downloads, then tap Refresh");
+                    color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; wrap: word-wrap;
+                }
+                for p[idx] in Style.photo-choices: HorizontalLayout {
+                    visible: idx < 8;
+                    height: idx < 8 ? 44px : 0px;
+                    spacing: 6px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: p;
+                        color: Theme.on-surface; font-family: Theme.body; font-size: 13px;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                    PillButton { height: 32px; pad: 10px; label: @tr("Home"); active: true; clicked => { Style.set-home-photo(p); } }
+                    PillButton { height: 32px; pad: 10px; label: @tr("Lock"); solid: true; clicked => { Style.set-lock-photo(p); } }
+                }
             }
         }
         Header { text: @tr("   Color palette"); }
@@ -1100,7 +1155,7 @@ export component SettingsApp inherits Rectangle {
                 x: 4px + i * 76px; y: 4px; width: 68px; height: 68px;
                 border-radius: s.selected ? 22px : 34px;
                 background: Theme.container-high;
-                animate border-radius { duration: 380ms; easing: spring(0.3); }
+                animate border-radius { duration: Theme.no-anim ? 0ms : 380ms; easing: spring(0.3); }
                 Rectangle {
                     width: 52px; height: 52px; border-radius: 26px; clip: true;
                     Rectangle { x: 0; y: 0; width: 52px; height: 26px; background: s.primary; }

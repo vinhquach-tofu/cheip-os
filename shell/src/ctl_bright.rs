@@ -103,6 +103,14 @@ pub fn set(ui: &AppWindow, on: bool) {
             crate::controller::push_toggles(ui, &s);
         }
     }
+    let msg = if !on {
+        "Auto brightness OFF"
+    } else if crate::system::has_light_sensor() {
+        "Auto brightness ON (light sensor)"
+    } else {
+        "Auto brightness ON (day/night schedule)"
+    };
+    crate::controller::toast(ui, msg);
 }
 
 pub fn apply(_ui: &AppWindow, on: bool) {

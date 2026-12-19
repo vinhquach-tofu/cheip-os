@@ -127,15 +127,33 @@ fn start_pipe_fallback(ui: &AppWindow, path: PathBuf, allow_venus: bool) {
         }
     };
     let (w, h) = (shot.width(), shot.height());
-    // Ensure even dimensions for H.264 encoders
-    let ew = (w & !1).max(2);
-    let eh = (h & !1).max(2);
     let size_arg = format!("{w}x{h}");
-    let use_venus = allow_venus && std::path::Path::new("/dev/video7").exists();
-    let crop_vf = if use_venus {
-        format!("crop={ew}:{eh}:0:0,format=nv12")
+    // Dynamically detect Qualcomm Venus H.264 encoder (/dev/video6 on SM-T295)
+    let has_venus = std::fs::read_dir("/sys/class/video4linux")
+        .ok()
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                std::fs::read_to_string(e.path().join("name"))
+                    .map(|n| n.to_lowercase().contains("venus-encoder"))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+    let use_venus = allow_venus && has_venus;
+    // Scale down to <= 540px short edge (even dims) so UI stays smooth at 60fps while recording
+    let (sw, sh) = if w <= h {
+        let nw = w.min(540) & !1;
+        let nh = ((h as u64 * nw as u64 / w.max(1) as u64) as u32) & !1;
+        (nw.max(2), nh.max(2))
     } else {
-        format!("crop={ew}:{eh}:0:0,format=yuv420p")
+        let nh = h.min(540) & !1;
+        let nw = ((w as u64 * nh as u64 / h.max(1) as u64) as u32) & !1;
+        (nw.max(2), nh.max(2))
+    };
+    let crop_vf = if use_venus {
+        format!("scale={sw}:{sh}:flags=fast_bilinear,format=nv12")
+    } else {
+        format!("scale={sw}:{sh}:flags=fast_bilinear,format=yuv420p")
     };
     let mut cmd = std::process::Command::new("ffmpeg");
     cmd.args([
@@ -144,9 +162,9 @@ fn start_pipe_fallback(ui: &AppWindow, path: PathBuf, allow_venus: bool) {
         "-vf", &crop_vf,
     ]);
     if use_venus {
-        cmd.args(["-c:v", "h264_v4l2m2m", "-b:v", "3000k"]);
+        cmd.args(["-c:v", "h264_v4l2m2m", "-b:v", "2500k"]);
     } else {
-        cmd.args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28"]);
+        cmd.args(["-c:v", "libx264", "-preset", "ultrafast", "-threads", "2", "-crf", "28"]);
     }
     cmd.args(["-movflags", "+faststart", path.to_string_lossy().as_ref()]);
     cmd.stdin(std::process::Stdio::piped())

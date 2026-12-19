@@ -5,11 +5,12 @@ import { Icon, Icons, StatusBar, Badge, AppIcon, Dot, RoundButton, PillButton, C
 // Sfondo con velo leggero per la leggibilita
 export component Wallpaper inherits Rectangle {
     in property <float> dim: 0;
+    in property <bool> lock: false;
     clip: true;
     background: Style.amoled ? #000000 : transparent;
     if !Style.amoled: Image {
         width: root.width; height: root.height;
-        source: Style.wp-image;
+        source: (root.lock && Style.has-lock-image) ? Style.lock-image : Style.wp-image;
         image-fit: cover;
     }
     Rectangle { background: #000000.with-alpha(root.dim); animate background { duration: Theme.slow; } }
@@ -43,10 +44,10 @@ export component NotifCard inherits Rectangle {
     property <length> act-h: root.expanded && root.item.actions > 0 ? 46px : 0px;
     property <length> want-h: max(76px, 38px + root.body-h + 14px + (root.item.progress >= 0 ? 8px : 0px)) + root.act-h;
     height: root.gone ? 0px : root.want-h;
-    animate height { duration: root.gone ? 220ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
+    animate height { duration: Theme.no-anim ? 0ms : (root.gone ? 220ms : 300ms); easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
     clip: root.gone;
     Timer {
-        interval: 230ms; running: root.gone;
+        interval: Theme.no-anim ? 10ms : 230ms; running: root.gone;
         triggered => { self.running = false; root.dismiss(); }
     }
     // the wrapped text measured at the card's width (not drawn)
@@ -55,7 +56,7 @@ export component NotifCard inherits Rectangle {
         x: root.gone ? (root.dx >= 0 ? root.width * 1.1 : -root.width * 1.1) : root.dx;
         width: root.width; height: root.want-h;
         opacity: 1 - min(0.9, abs(self.x) / root.width);
-        animate x { duration: root.sliding ? 0ms : 260ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
+        animate x { duration: root.sliding || Theme.no-anim ? 0ms : 260ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
         border-top-left-radius: root.first || abs(root.dx) > 2px ? 24px : 6px;
         border-top-right-radius: root.first || abs(root.dx) > 2px ? 24px : 6px;
         border-bottom-left-radius: root.last || abs(root.dx) > 2px ? 24px : 6px;
@@ -389,7 +390,7 @@ export component LockScreen inherits Rectangle {
     property <length> fs: root.land ? max(56px, min(132px, (root.height - 208px) / 1.83)) : 132px;
     property <length> cy: root.land ? 28px + (root.height - 148px - (root.fs * 1.83 + 60px)) / 2 : 62px + (128px - root.fs) / 2;
 
-    Wallpaper { dim: (Style.wp-light ? 0 : 0.18) + 0.4 * root.p; }
+    Wallpaper { lock: true; dim: ((Style.has-lock-image ? Style.lock-light : Style.wp-light) ? 0 : 0.18) + 0.4 * root.p; }
 
     ta := TouchArea {
         clicked => {
@@ -411,7 +412,7 @@ export component LockScreen inherits Rectangle {
         visible: !root.asking;
         animate y { duration: Theme.slow; easing: Theme.ease; }
 
-        StatusBar { system: true; y: 0; width: parent.width; show-time: false; notifs: false; fg: Style.wp-ink; }
+        StatusBar { system: true; y: 0; width: parent.width; show-time: false; notifs: false; fg: Style.has-lock-image ? Style.lock-ink : Style.wp-ink; }
 
         // big stacked clock
         Text {
@@ -908,7 +909,7 @@ export component HomeScreen inherits Rectangle {
     property <bool> panning: false;
     property <int> safe-page: max(0, min(root.page, root.pages - 1));
     property <length> pan: -root.safe-page * root.gw + root.pan-dx;
-    animate pan { duration: root.panning ? 0ms : 300ms; easing: Theme.decel; }
+    animate pan { duration: root.panning || Theme.no-anim ? 0ms : 300ms; easing: Theme.decel; }
     // over the widgets: the finger in window coordinates (the widget moves with the pages)
     property <length> pan-ax0;
     function pan-follow(ax: length, dx: length, dy: length) {
@@ -2003,11 +2004,13 @@ component QsTile inherits Rectangle {
     in property <float> wide: 0;
     in property <bool> dragging: false;
     callback clicked();
+    callback held();
+    property <bool> long-fired: false;
     property <float> label-a: max(0, (root.wide - 0.4) / 0.6);
     border-radius: ta.pressed ? 18px : (root.on && root.wide < 0.5 ? 20px : self.height / 2);
     background: root.on ? Theme.primary : Theme.container-high;
-    animate background { duration: root.dragging ? 0ms : 240ms; }
-    animate border-radius { duration: root.dragging ? 0ms : 360ms; easing: spring(0.3); }
+    animate background { duration: root.dragging || Theme.no-anim ? 0ms : 240ms; }
+    animate border-radius { duration: root.dragging || Theme.no-anim ? 0ms : 360ms; easing: spring(0.3); }
     accessible-role: button;
     accessible-label: root.label;
     property <length> ic: min(44px, root.height - 12px);
@@ -2023,7 +2026,28 @@ component QsTile inherits Rectangle {
         Text { text: root.label; color: (root.on ? Theme.on-primary : Theme.on-surface).with-alpha(root.label-a); font-family: Theme.body; font-size: 14px; font-weight: 600; overflow: elide; }
         Text { text: root.on ? @tr("On") : @tr("Off"); color: root.on ? Theme.on-primary.with-alpha(0.8 * root.label-a) : Theme.on-surface-variant.with-alpha(root.label-a); font-family: Theme.body; font-size: 13px; overflow: elide; }
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    Timer {
+        interval: 420ms;
+        running: ta.pressed && !root.dragging && !root.long-fired;
+        triggered => {
+            root.long-fired = true;
+            Shell.haptic();
+            root.held();
+        }
+    }
+    ta := TouchArea {
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) { root.long-fired = false; }
+        }
+        moved => {
+            if (abs(self.mouse-x - self.pressed-x) > 10px || abs(self.mouse-y - self.pressed-y) > 10px) {
+                root.long-fired = true;
+            }
+        }
+        clicked => {
+            if (!root.long-fired && !root.dragging) { root.clicked(); }
+        }
+    }
 }
 
 component QsEditor inherits Rectangle {
@@ -2190,25 +2214,13 @@ export component ControlsPanel inherits Rectangle {
         x: 21px; y: 60px;
         text: Sys.date; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
     }
-    RoundButton {
-        x: root.cw - 150px; y: 28px; icon: Icons.edit; fill: Theme.container-high;
-        clicked => { Sys.qs-edit = true; }
-    }
-    RoundButton {
-        x: root.cw - 102px; y: 28px; icon: Icons.power; fill: Theme.container-high;
-        clicked => { Shell.controls-open = false; Shell.power-menu = true; }
-    }
-    RoundButton {
-        x: root.cw - 54px; y: 28px; icon: Icons.gear-f; fill: Theme.container-high;
-        clicked => { Shell.controls-open = false; Settings.open-page(""); Shell.open-app("settings", root.width - 54px, 30px, 44px); }
-    }
 
     // Quick settings, like Android: the first pull shows one row of four
     // tiles over the notifications; pulling again on the tiles opens them
     // all (and the brightness), following the finger. e: 0 compact, 1 open
     property <float> e: 0;
     property <bool> qs-drag: false;
-    animate e { duration: root.qs-drag || Theme.lite ? 0ms : 380ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
+    animate e { duration: root.qs-drag || Theme.no-anim || Theme.lite ? 0ms : 380ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
     property <float> ee: root.land ? 1 : root.e;
     property <float> e0: root.e;
     property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4)) * (root.th + root.gap);
@@ -2236,7 +2248,7 @@ export component ControlsPanel inherits Rectangle {
             y: self.big ? floor(i / 2) * (root.th + root.gap) : ceil(root.nbig / 2) * (root.th + root.gap) + floor(self.j / 4) * (root.th + root.gap);
             width: self.big ? root.big-w : root.small-w;
             height: root.th;
-            QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? 1 : 0; dragging: false; clicked => { Sys.toggle(t.id); } }
+            QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? 1 : 0; dragging: false; clicked => { Sys.toggle(t.id); } held => { Sys.toggle-hold(t.id); } }
         }
     }
 
@@ -2288,9 +2300,24 @@ export component ControlsPanel inherits Rectangle {
                 width: root.small-w + (self.fw - root.small-w) * root.ee;
                 height: root.th;
                 visible: i < 4 || root.ee > 0.08;
-                QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? root.ee : 0; dragging: root.qs-drag; clicked => { Sys.toggle(t.id); } }
+                QsTile { width: parent.width; height: root.th; glyph: t.glyph; label: t.label; on: t.on; wide: parent.big ? root.ee : 0; dragging: root.qs-drag; clicked => { Sys.toggle(t.id); } held => { Sys.toggle-hold(t.id); } }
             }
         }
+    }
+
+    // Header action buttons placed ABOVE SwipeGestureHandler in Z-order so taps on
+    // Edit (pencil), Power, and Settings are never swallowed by the QS swipe area.
+    RoundButton {
+        x: root.cw - 150px; y: 28px; icon: Icons.edit; fill: Theme.container-high;
+        clicked => { Sys.qs-edit = true; }
+    }
+    RoundButton {
+        x: root.cw - 102px; y: 28px; icon: Icons.power; fill: Theme.container-high;
+        clicked => { Shell.controls-open = false; Shell.power-menu = true; }
+    }
+    RoundButton {
+        x: root.cw - 54px; y: 28px; icon: Icons.gear-f; fill: Theme.container-high;
+        clicked => { Shell.controls-open = false; Settings.open-page(""); Shell.open-app("settings", root.width - 54px, 30px, 44px); }
     }
 
     // Brightness slider sits strictly OUTSIDE SwipeGestureHandler with 14px clearance
@@ -2481,13 +2508,13 @@ component RecentCard inherits Rectangle {
     Rectangle {
         x: root.up ? 0px : root.gone ? root.width * 1.5 : root.swipe;
         y: root.up ? (root.gone ? -root.height * 1.5 : -root.swipe) : 0px;
-        animate x, y { duration: root.swiping ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
+        animate x, y { duration: root.swiping || Theme.no-anim ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1); }
         width: root.width; height: root.height;
         opacity: root.gone ? 0 : 1 - min(0.8, max(0px, root.swipe) / ((root.up ? root.height : root.width) * 1.1));
-        animate opacity { duration: 260ms; }
+        animate opacity { duration: Theme.no-anim ? 0ms : 260ms; }
         transform-rotation: root.up ? 0deg : max(0px, self.x) / root.width * 6deg;
         transform-scale: root.pressed && !root.swiping ? 0.97 : 1;
-        animate transform-scale { duration: 140ms; easing: Theme.ease; }
+        animate transform-scale { duration: Theme.no-anim ? 0ms : 140ms; easing: Theme.ease; }
         // label above the card: icon and name (direct alpha, avoids per-card saveLayer FBO)
         HorizontalLayout {
             y: 0; height: 32px; padding-left: 4px; spacing: 8px;
@@ -2568,7 +2595,7 @@ export component SwitcherScreen inherits Rectangle {
     // the card in the centre, as a float while scrolling (0 = latest app)
     property <float> pos: 0;
     property <bool> dragging: false;
-    animate pos { duration: root.dragging ? 0ms : 520ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate pos { duration: root.dragging || Theme.no-anim ? 0ms : 520ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
     property <int> axis: 0;          // 0 undecided, 1 scroll, 2 swipe right
     property <int> hit: -1;          // card under the finger
     property <length> swipe: 0px;

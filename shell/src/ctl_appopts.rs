@@ -87,6 +87,10 @@ fn options(ui: &AppWindow, id: &str) -> Vec<OptRow> {
             action("mail_signout", "Sign out", "Removes the account and its password from this device"),
         ],
         "camera" => vec![
+            choice("cam_res", "Video resolution", "Lower resolution records cooler and smoother", &["480p (Smooth)", "720p (Balanced)", "960p (Sharp)"], num("cam_res", 1)),
+            choice("cam_vqual", "Video bitrate", "Higher bitrate looks sharper but uses more storage", &["Low (1.5 Mbps)", "Medium (3 Mbps)", "High (5 Mbps)"], num("cam_vqual", 1)),
+            switch("cam_hwenc", "Hardware H.264 encoder (Venus)", "Offloads video encoding to Qualcomm Venus DSP (zero CPU lag)", ui.global::<crate::Cam>().get_hw_enc()),
+            switch("cam_mic", "Record microphone audio", "Include sound in recorded videos", ui.global::<crate::Cam>().get_rec_mic()),
             switch("cam_level", "Level", "A line over the picture that turns with the phone and lights up when it is straight", ui.global::<crate::Cam>().get_level()),
             switch("cam_grid", "Grid", "Lines at the thirds of the picture", ui.global::<crate::Cam>().get_grid()),
         ],
@@ -226,6 +230,14 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                     controller::toast(&ui, "Applied when the phone starts again");
                 }
             }
+            "cam_hwenc" => {
+                ui.global::<crate::Cam>().set_hw_enc(on);
+                save("cam_hwenc", (on as i32).to_string());
+            }
+            "cam_mic" => {
+                ui.global::<crate::Cam>().set_rec_mic(on);
+                save("cam_mic", (on as i32).to_string());
+            }
             "cam_level" => {
                 ui.global::<crate::Cam>().set_level(on);
                 save("cam_level", (on as i32).to_string());
@@ -251,6 +263,16 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                 ui.global::<crate::Cal>().set_default_remind(i);
             }
             "clock_snooze" | "mail_count" | "mail_check" => save(key.as_str(), i.to_string()),
+            "cam_res" => {
+                save("cam_res", i.to_string());
+                ui.global::<crate::Cam>().set_vid_res(i.clamp(0, 2));
+                #[cfg(feature = "native")]
+                crate::ctl_camera::restart_preview();
+            }
+            "cam_vqual" => {
+                save("cam_vqual", i.to_string());
+                ui.global::<crate::Cam>().set_vid_qual(i.clamp(0, 2));
+            }
             "notes_sort" => {
                 save("notes_sort", i.to_string());
                 crate::controller::notes_resort(&ui);

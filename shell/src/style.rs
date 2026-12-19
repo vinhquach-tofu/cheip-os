@@ -79,6 +79,120 @@ thread_local! {
     /// the chosen wallpaper and its blurred copy, kept while it stays chosen
     static FULL: RefCell<(i32, slint::Image)> = RefCell::new((-1, slint::Image::default()));
     static FULL_BLUR: RefCell<(i32, slint::Image)> = RefCell::new((-1, slint::Image::default()));
+    /// cached custom photo wallpapers (path, full, blur, light)
+    static CUSTOM_HOME: RefCell<(String, slint::Image, slint::Image, bool)> = RefCell::new((String::new(), slint::Image::default(), slint::Image::default(), false));
+    static CUSTOM_LOCK: RefCell<(String, slint::Image, bool)> = RefCell::new((String::new(), slint::Image::default(), false));
+}
+
+fn load_custom_image(path: &std::path::Path) -> Option<(slint::Image, bool)> {
+    let img = image::open(path).ok()?;
+    let img = if img.width() > 1280 || img.height() > 1280 {
+        img.thumbnail(1280, 1280)
+    } else {
+        img
+    };
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let simg = slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), w, h));
+    let light = is_light(&simg);
+    Some((simg, light))
+}
+
+/// Apply a user photo as Home wallpaper (also computes blur and readable ink color)
+pub fn apply_custom_home(ui: &AppWindow, path: &std::path::Path) -> bool {
+    let key = path.to_string_lossy().to_string();
+    let cached = CUSTOM_HOME.with(|c| {
+        let c = c.borrow();
+        (c.0 == key && !key.is_empty()).then(|| (c.1.clone(), c.2.clone(), c.3))
+    });
+    let (img, blur, light) = if let Some(v) = cached {
+        v
+    } else {
+        let Some((img, light)) = load_custom_image(path) else {
+            return false;
+        };
+        let blur = blurred(&img).unwrap_or_else(|| img.clone());
+        CUSTOM_HOME.with(|c| *c.borrow_mut() = (key.clone(), img.clone(), blur.clone(), light));
+        (img, blur, light)
+    };
+    let g = ui.global::<Style>();
+    if !g.get_amoled() {
+        g.set_wp_image(img);
+        g.set_wp_blur(blur);
+        g.set_wp_light(light);
+        g.set_wp_ink(if light { Color::from_rgb_u8(0x1b, 0x1b, 0x1f) } else { Color::from_rgb_u8(255, 255, 255) });
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("Photo");
+    g.set_custom_home_name(name.into());
+    true
+}
+
+/// Apply or clear a separate user photo for the Lock Screen wallpaper
+pub fn apply_custom_lock(ui: &AppWindow, path: Option<&std::path::Path>) -> bool {
+    let g = ui.global::<Style>();
+    let Some(path) = path else {
+        g.set_has_lock_image(false);
+        g.set_lock_light(false);
+        g.set_lock_ink(g.get_wp_ink());
+        g.set_custom_lock_name("".into());
+        return true;
+    };
+    let key = path.to_string_lossy().to_string();
+    let cached = CUSTOM_LOCK.with(|c| {
+        let c = c.borrow();
+        (c.0 == key && !key.is_empty()).then(|| (c.1.clone(), c.2))
+    });
+    let (img, light) = if let Some(v) = cached {
+        v
+    } else {
+        let Some((img, light)) = load_custom_image(path) else {
+            g.set_has_lock_image(false);
+            g.set_custom_lock_name("".into());
+            return false;
+        };
+        CUSTOM_LOCK.with(|c| *c.borrow_mut() = (key.clone(), img.clone(), light));
+        (img, light)
+    };
+    g.set_lock_image(img);
+    g.set_has_lock_image(true);
+    g.set_lock_light(light);
+    g.set_lock_ink(if light { Color::from_rgb_u8(0x1b, 0x1b, 0x1f) } else { Color::from_rgb_u8(255, 255, 255) });
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("Photo");
+    g.set_custom_lock_name(name.into());
+    true
+}
+
+/// Scan Pictures, Downloads and DCIM for custom wallpaper photos (newest first)
+pub fn scan_user_photos() -> Vec<(String, std::path::PathBuf)> {
+    let home = crate::files::home();
+    let dirs = [
+        ("Pictures", home.join("Pictures")),
+        ("Wallpapers", home.join("Pictures/Wallpapers")),
+        ("Screenshots", home.join("Pictures/Screenshots")),
+        ("Downloads", home.join("Downloads")),
+        ("DCIM", home.join("DCIM")),
+        ("Camera", home.join("DCIM/Camera")),
+    ];
+    let mut found: Vec<(std::time::SystemTime, String, std::path::PathBuf)> = Vec::new();
+    for (tag, dir) in dirs {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if !p.is_file() {
+                continue;
+            }
+            let ext = p.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+            if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
+                continue;
+            }
+            let Some(fname) = p.file_name().and_then(|n| n.to_str()) else { continue };
+            let mtime = ent.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            found.push((mtime, format!("{tag}/{fname}"), p));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.truncate(40);
+    found.into_iter().map(|(_, label, path)| (label, path)).collect()
 }
 
 fn full_wallpaper(wp: i32) -> slint::Image {
@@ -452,6 +566,7 @@ pub fn app_tone(id: &str) -> (Color, Color) {
         "novagram" => (0x16181c, 0xd9a85c),
         "maps" => (0x1f8a5b, 0xffffff),
         "code" => (0x1e2a44, 0x8fd3ff),
+        "gadgets" => (0x00838f, 0xffffff),
         _ => {
             let h = id.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
             let palette = [0x7b1fa2, 0x00897b, 0xef6c00, 0x3949ab, 0xc2185b, 0x2e7d32];

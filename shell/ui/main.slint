@@ -82,7 +82,7 @@ component NavKey inherits Rectangle {
     Rectangle {
         width: nta.pressed ? 56px : 36px; height: 32px; border-radius: 16px;
         background: nta.pressed ? root.tint.with-alpha(0.16) : transparent;
-        animate width { duration: 180ms; easing: ease-out; }
+        animate width { duration: Theme.no-anim ? 0ms : 180ms; easing: ease-out; }
     }
     // Indietro: freccia con estremi arrotondati
     if root.kind == 0: Path {
@@ -97,15 +97,15 @@ component NavKey inherits Rectangle {
         width: 22px; height: 22px;
         transform-rotation: nta.pressed ? 90deg : 0deg;
         transform-scale: nta.pressed ? 1.12 : 1;
-        animate transform-rotation { duration: 420ms; easing: spring(0.45); }
-        animate transform-scale { duration: 260ms; easing: spring(0.5); }
+        animate transform-rotation { duration: Theme.no-anim ? 0ms : 420ms; easing: spring(0.45); }
+        animate transform-scale { duration: Theme.no-anim ? 0ms : 260ms; easing: spring(0.5); }
         Path {
             width: 19px; height: 19px;
             viewbox-width: 100; viewbox-height: 100;
             commands: "M100.00 50.00 L99.70 52.17 L98.86 54.27 L97.57 56.26 L96.02 58.11 L94.40 59.84 L92.90 61.50 L91.68 63.14 L90.84 64.86 L90.38 66.73 L90.25 68.77 L90.34 71.00 L90.47 73.36 L90.47 75.78 L90.17 78.13 L89.47 80.29 L88.30 82.14 L86.68 83.61 L84.68 84.68 L82.42 85.38 L80.04 85.80 L77.68 86.08 L75.48 86.38 L73.48 86.86 L71.73 87.64 L70.18 88.77 L68.77 90.25 L67.40 92.02 L65.98 93.91 L64.43 95.76 L62.69 97.37 L60.77 98.57 L58.68 99.24 L56.49 99.33 L54.27 98.86 L52.09 97.94 L50.00 96.73 L48.02 95.43 L46.13 94.25 L44.30 93.33 L42.45 92.80 L40.54 92.67 L38.50 92.90 L36.32 93.37 L34.02 93.91 L31.64 94.33 L29.27 94.45 L27.03 94.13 L25.00 93.30 L23.27 91.96 L21.87 90.17 L20.79 88.07 L19.96 85.80 L19.28 83.53 L18.59 81.41 L17.78 79.53 L16.71 77.93 L15.32 76.61 L13.62 75.48 L11.64 74.43 L9.53 73.36 L7.44 72.16 L5.55 70.73 L4.04 69.04 L3.02 67.10 L2.55 64.96 L2.63 62.69 L3.16 60.38 L3.98 58.11 L4.91 55.94 L5.75 53.87 L6.33 51.91 L6.54 50.00 L6.33 48.09 L5.75 46.13 L4.91 44.06 L3.98 41.89 L3.16 39.62 L2.63 37.31 L2.55 35.04 L3.02 32.90 L4.04 30.96 L5.55 29.27 L7.44 27.84 L9.53 26.64 L11.64 25.57 L13.62 24.52 L15.32 23.39 L16.71 22.07 L17.78 20.47 L18.59 18.59 L19.28 16.47 L19.96 14.20 L20.79 11.93 L21.87 9.83 L23.27 8.04 L25.00 6.70 L27.03 5.87 L29.27 5.55 L31.64 5.67 L34.02 6.09 L36.32 6.63 L38.50 7.10 L40.54 7.33 L42.45 7.20 L44.30 6.67 L46.13 5.75 L48.02 4.57 L50.00 3.27 L52.09 2.06 L54.27 1.14 L56.49 0.67 L58.68 0.76 L60.77 1.43 L62.69 2.63 L64.43 4.24 L65.98 6.09 L67.40 7.98 L68.77 9.75 L70.18 11.23 L71.73 12.36 L73.48 13.14 L75.48 13.62 L77.68 13.92 L80.04 14.20 L82.42 14.62 L84.68 15.32 L86.68 16.39 L88.30 17.86 L89.47 19.71 L90.17 21.87 L90.47 24.22 L90.47 26.64 L90.34 29.00 L90.25 31.23 L90.38 33.27 L90.84 35.14 L91.68 36.86 L92.90 38.50 L94.40 40.16 L96.02 41.89 L97.57 43.74 L98.86 45.73 L99.70 47.83 Z";
             stroke: root.tint; stroke-width: 2.2px;
             fill: nta.pressed ? root.tint : root.tint.with-alpha(0);
-            animate fill { duration: 160ms; easing: ease-out; }
+            animate fill { duration: Theme.no-anim ? 0ms : 160ms; easing: ease-out; }
         }
     }
     // Recenti: due schede sovrapposte
@@ -174,8 +174,8 @@ export component AppWindow inherits Window {
     transform-rotation: Shell.rot-from * 1deg;
     transform-scale: Shell.rot-scale;
     cache-rendering-hint: Shell.rotating;
-    animate transform-rotation { duration: Shell.rot-snap ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-    animate transform-scale { duration: Shell.rot-snap ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    animate transform-rotation { duration: Shell.rot-snap || Theme.no-anim ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    animate transform-scale { duration: Shell.rot-snap || Theme.no-anim ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     home := HomeScreen {
         width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
         shown: Shell.screen == ScreenId.home && !Shell.app-open;
@@ -215,7 +215,7 @@ export component AppWindow inherits Window {
         // one continuous movement from the swipe to the switcher
         y: 0;
         opacity: Shell.screen == ScreenId.switcher ? 1 : 0;
-        animate opacity { duration: 280ms; easing: Theme.ease; }
+        animate opacity { duration: Theme.no-anim ? 0ms : 280ms; easing: Theme.ease; }
         // Hidden: skip the whole subtree (otherwise every item is still
         // walked and bounds-tested each frame)
         visible: root.awake && self.opacity > 0.01;
@@ -236,13 +236,13 @@ export component AppWindow inherits Window {
         // fps a 300 ms move showed six or seven frames and read as a jump.
         // Closing eases in and out (it starts from rest when the back key
         // or the home button closes it), opening decelerates
-        animate t { duration: Theme.lite ? 260ms : (Shell.app-open ? 430ms : 380ms); easing: Shell.app-open ? cubic-bezier(0.05, 0.7, 0.1, 1.0) : cubic-bezier(0.3, 0.0, 0.0, 1.0); }
+        animate t { duration: Theme.no-anim ? 0ms : (Theme.lite ? 260ms : (Shell.app-open ? 430ms : 380ms)); easing: Shell.app-open ? cubic-bezier(0.05, 0.7, 0.1, 1.0) : cubic-bezier(0.3, 0.0, 0.0, 1.0); }
         // Closing gesture: follows the finger 1:1, and on release everything
         // (size and height) glides from where the finger left it: no jump
         property <float> dp: root.drag-p;
-        animate dp { duration: root.dragging ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
+        animate dp { duration: root.dragging || Theme.no-anim ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
         property <length> lift: Shell.close-drag;
-        animate lift { duration: root.dragging ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
+        animate lift { duration: root.dragging || Theme.no-anim ? 0ms : 300ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
         property <length> card-w: root.width * (1 - 0.42 * self.dp);
         property <length> card-h: root.height * (1 - 0.42 * self.dp);
         property <length> to-x: (root.width - self.card-w) / 2;
@@ -267,7 +267,7 @@ export component AppWindow inherits Window {
         property <bool> splash: self.moving && !self.use-shot;
         // fades out over the live app once it has grown (a short crossfade)
         property <float> splash-a: self.splash ? 1 : 0;
-        animate splash-a { duration: self.splash ? 0ms : 160ms; easing: Theme.ease; }
+        animate splash-a { duration: self.splash || Theme.no-anim ? 0ms : 160ms; easing: Theme.ease; }
         if host.splash-a > 0.01 && !host.use-shot: Rectangle {
             z: 1;
             opacity: host.splash-a;
@@ -691,7 +691,7 @@ export component AppWindow inherits Window {
     controls := ControlsPanel {
         width: root.width; height: root.height;
         y: Shell.controls-open ? -self.lift : -root.height + min(root.height, Shell.controls-drag * 1.15);
-        animate y { duration: (Shell.controls-drag > 0px || self.lift > 0px) ? 0ms : (Theme.lite ? 260ms : 380ms); easing: Theme.lite ? ease-out : spring(0.15); }
+        animate y { duration: (Shell.controls-drag > 0px || self.lift > 0px || Theme.no-anim) ? 0ms : (Theme.lite ? 260ms : 380ms); easing: Theme.lite ? ease-out : spring(0.15); }
         visible: root.awake && self.y > -root.height + 0.5px;
     }
 
@@ -701,8 +701,8 @@ export component AppWindow inherits Window {
         x: 8px; width: root.width - 16px; height: 80px;
         y: Shell.headsup-shown && Shell.screen != ScreenId.lock ? 8px - self.lift : -110px;
         transform-scale: Shell.headsup-shown ? 1 : 0.9;
-        animate y { duration: self.lift > 0px ? 0ms : (Theme.lite ? 260ms : 380ms); easing: Theme.lite ? ease-out : spring(0.3); }
-        animate transform-scale { duration: Theme.lite ? 0ms : 380ms; easing: spring(0.3); }
+        animate y { duration: (self.lift > 0px || Theme.no-anim) ? 0ms : (Theme.lite ? 260ms : 380ms); easing: Theme.lite ? ease-out : spring(0.3); }
+        animate transform-scale { duration: Theme.no-anim || Theme.lite ? 0ms : 380ms; easing: spring(0.3); }
         visible: Shell.headsup-shown || self.y > -105px;
         border-radius: 28px; background: Theme.container-high;
         drop-shadow-blur: (Theme.lite || Theme.flat) ? 0px : 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #00000050;
@@ -751,7 +751,7 @@ export component AppWindow inherits Window {
         x: (root.width - self.width) / 2;
         y: self.shown ? 8px : -40px;
         opacity: self.shown ? 1 : 0;
-        animate y, opacity { duration: Theme.lite ? 0ms : 320ms; easing: spring(0.3); }
+        animate y, opacity { duration: Theme.no-anim || Theme.lite ? 0ms : 320ms; easing: spring(0.3); }
         height: qcol.preferred-height + 28px;
         border-radius: 28px; background: Theme.container-high;
         drop-shadow-blur: (Theme.lite || Theme.flat) ? 0px : 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #00000050;
@@ -840,9 +840,9 @@ export component AppWindow inherits Window {
         x: (root.width - self.width) / 2;
         // above the dock on the home, above the gesture bar in apps
         y: Shell.toast-shown ? root.height - (Shell.app-open || Shell.screen != ScreenId.home ? 96px : 212px) - self.height : root.height + 20px;
-        animate y { duration: 380ms; easing: spring(0.3); }
+        animate y { duration: Theme.no-anim ? 0ms : 380ms; easing: spring(0.3); }
         opacity: Shell.toast-shown ? 1 : 0;
-        animate opacity { duration: 220ms; }
+        animate opacity { duration: Theme.no-anim ? 0ms : 220ms; }
         visible: self.y < root.height;
         border-radius: min(22px, self.height / 2);
         background: #1c2321f2;
@@ -881,7 +881,7 @@ export component AppWindow inherits Window {
         x: Shell.volume-hud ? root.width - self.width - 16px : root.width + 10px;
         y: root.height * 0.2;
         width: self.two ? 136px : 64px; height: 340px;
-        animate x { duration: 360ms; easing: spring(0.3); }
+        animate x { duration: Theme.no-anim ? 0ms : 360ms; easing: spring(0.3); }
         visible: self.x < root.width;
         // ring mode: ring, vibrate, silent (media keeps playing)
         Rectangle {
@@ -892,7 +892,7 @@ export component AppWindow inherits Window {
                 width: 48px; height: 48px; border-radius: rt.pressed ? 14px : 24px;
                 background: Sys.ringer == 2 ? Theme.container-highest : Theme.primary;
                 animate background { duration: Theme.fast; }
-                animate border-radius { duration: 320ms; easing: spring(0.3); }
+                animate border-radius { duration: Theme.no-anim ? 0ms : 320ms; easing: spring(0.3); }
                 Icon { d: Sys.ringer == 0 ? Icons.bell-f : (Sys.ringer == 1 ? Icons.vibrate-f : Icons.bell-off-f); tint: Sys.ringer == 2 ? Theme.on-surface : Theme.on-primary; size: 24px; }
                 rt := TouchArea { clicked => { Shell.hud-touch(); Sys.set-ringer(mod(Sys.ringer + 1, 3)); } }
             }
@@ -1312,9 +1312,88 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Screen off: everything black, swallows touches until the power key or double-tap wakes it
+    // Screen off & Smart Always-On Display: pure black canvas, shows dim glanceable
+    // clock/battery/notifications when Smart AOD is active; double-tap wakes Lock Screen.
     if Shell.screen-off: Rectangle {
         background: black;
+        if Shell.aod-visible: Rectangle {
+            width: parent.width; height: parent.height;
+            background: black;
+            VerticalLayout {
+                x: 24px;
+                y: (parent.height - self.preferred-height) / 2 + Shell.aod-shift * 2px;
+                width: parent.width - 48px;
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: Sys.hours + ":" + Sys.minutes;
+                    color: #eef2f7e0;
+                    font-family: Theme.display;
+                    font-size: root.land ? 92px : 78px;
+                    font-weight: 400;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Sys.date;
+                    color: #a6b0bfcc;
+                    font-family: Theme.body;
+                    font-size: 16px;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    height: 28px;
+                    if Sys.has-battery: HorizontalLayout {
+                        spacing: 4px;
+                        alignment: center;
+                        if Sys.charging: Icon { d: Icons.bolt-f; size: 16px; tint: #6ee7b7; y: 6px; }
+                        Text {
+                            text: Sys.battery + "%" + (Sys.charging ? @tr(" · Charging") : "");
+                            color: Sys.charging ? #6ee7b7 : (Sys.battery <= 20 ? #fbbf24 : #cbd5e1cc);
+                            font-family: Theme.body; font-size: 14px; font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if Clock.next-alarm != "": HorizontalLayout {
+                        spacing: 4px;
+                        alignment: center;
+                        Icon { d: Icons.alarm-f; size: 15px; tint: #94a3b8; y: 6px; }
+                        Text {
+                            text: Clock.next-alarm;
+                            color: #94a3b8;
+                            font-family: Theme.body; font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if Sys.notif-icons.length > 0: HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    height: 28px;
+                    for g in Sys.notif-icons: Rectangle {
+                        width: 26px; height: 26px; border-radius: 13px;
+                        background: #ffffff18;
+                        Icon { d: g; size: 15px; tint: #e2e8f0; }
+                    }
+                }
+                if Sys.notif-latest.length > 0: Text {
+                    text: Sys.notif-latest[0].app + ": " + Sys.notif-latest[0].text;
+                    color: #94a3b8cc;
+                    font-family: Theme.body; font-size: 13px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Text {
+                y: parent.height - 42px;
+                width: parent.width;
+                text: Sys.charging ? @tr("Smart AOD · Double-tap to wake") : @tr("Double-tap to wake");
+                color: #ffffff44;
+                font-family: Theme.body; font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
         TouchArea {
             pointer-event(ev) => {
                 if (ev.kind == PointerEventKind.up

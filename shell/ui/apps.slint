@@ -549,10 +549,16 @@ export component CameraApp inherits Rectangle {
         lit: Cam.timer > 0;
         clicked => { Cam.timer-next(); }
     }
-    if !Cam.recording: CamChip {
+    if !Cam.recording && !root.video: CamChip {
         x: root.land ? 10px : 10px + (root.f + 1) * root.step; y: root.land ? 32px + (root.f + 1) * root.step : 32px;
         label: Cam.aspect == 1 ? "16:9" : "4:3";
         clicked => { Cam.aspect-next(); }
+    }
+    if !Cam.recording && root.video: CamChip {
+        x: root.land ? 10px : 10px + (root.f + 1) * root.step; y: root.land ? 32px + (root.f + 1) * root.step : 32px;
+        label: Cam.vid-res == 0 ? "480p" : Cam.vid-res == 2 ? "960p" : "720p";
+        lit: true;
+        clicked => { Cam.vid-res-next(); }
     }
     if !Cam.recording: CamChip {
         x: root.land ? 10px : 10px + (root.f + 2) * root.step; y: root.land ? 32px + (root.f + 2) * root.step : 32px;

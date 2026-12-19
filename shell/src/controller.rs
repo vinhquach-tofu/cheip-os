@@ -494,7 +494,74 @@ pub fn post(ui: &AppWindow, st: &mut State, app_id: &str, title: &str, text: &st
         st.headsup_timer = Some(t);
     }
     alert(ui, sound, 220);
+    if shell.get_screen_off() && ui.global::<Sys>().get_smart_aod() {
+        enter_aod(ui, 10);
+    }
     id
+}
+
+thread_local! {
+    static AOD_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    static AOD_PREV_BRIGHT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Show Smart Always-On Display while screen is locked/off (15s glance on battery,
+/// continuous soft clock while charging, auto-blocked in Pocket Mode).
+pub fn enter_aod(ui: &AppWindow, secs: u64) {
+    let sh = ui.global::<Shell>();
+    let sysg = ui.global::<Sys>();
+    if !sh.get_screen_off() || !sysg.get_smart_aod() {
+        return;
+    }
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if live && sysg.get_pocket_mode() && sys::proximity_near() {
+        sh.set_aod_visible(false);
+        AOD_TIMER.with(|t| *t.borrow_mut() = None);
+        sys::set_screen(false);
+        return;
+    }
+    if AOD_PREV_BRIGHT.with(|b| b.get().is_none()) {
+        AOD_PREV_BRIGHT.with(|b| b.set(Some(sysg.get_brightness().clamp(0.08, 1.0))));
+    }
+    sh.set_aod_visible(true);
+    let now = Local::now();
+    sh.set_aod_shift(((now.minute() % 7) as i32) - 3);
+    if live {
+        sys::set_screen(true);
+        sys_set_brightness(0.06);
+    }
+    if !sysg.get_charging() {
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(secs.max(5)), || {
+            let Some(ui) = ui_handle() else { return };
+            let sh = ui.global::<Shell>();
+            let sysg = ui.global::<Sys>();
+            if sh.get_screen_off() && !sysg.get_charging() {
+                sh.set_aod_visible(false);
+                let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+                if live {
+                    sys::set_screen(false);
+                }
+            }
+            AOD_TIMER.with(|x| *x.borrow_mut() = None);
+        });
+        AOD_TIMER.with(|x| *x.borrow_mut() = Some(t));
+    } else {
+        AOD_TIMER.with(|x| *x.borrow_mut() = None);
+    }
+}
+
+/// Leave Smart AOD cleanly and restore the user's pre-AOD brightness
+pub fn exit_aod(ui: &AppWindow) {
+    AOD_TIMER.with(|x| *x.borrow_mut() = None);
+    ui.global::<Shell>().set_aod_visible(false);
+    if let Some(prev) = AOD_PREV_BRIGHT.with(|b| b.take()) {
+        ui.global::<Sys>().set_brightness(prev);
+        let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+        if live {
+            sys_set_brightness(prev);
+        }
+    }
 }
 
 /// Suono o vibrazione secondo squillo / vibrazione / silenzioso
@@ -897,6 +964,7 @@ pub fn on_key(k: crate::keys::Key) {
                 s.screen_off = false;
                 crate::keys::SCREEN_IS_OFF.store(false, std::sync::atomic::Ordering::SeqCst);
                 ui.global::<Shell>().set_screen_off(false);
+                exit_aod(&ui);
                 crate::ctl_bright::screen_on();
                 if s.live { sys::set_screen(true); }
             }
@@ -934,6 +1002,7 @@ pub fn on_key(k: crate::keys::Key) {
                 crate::keys::touch_activity();
                 let g = ui.global::<Shell>();
                 g.set_screen_off(false);
+                exit_aod(&ui);
                 crate::ctl_bright::screen_on();
                 g.set_controls_open(false);
                 if s.live {
@@ -989,6 +1058,7 @@ pub fn on_key(k: crate::keys::Key) {
             }
             if !s.screen_off {
                 crate::keys::touch_activity();
+                exit_aod(&ui);
             }
             let g = ui.global::<Shell>();
             if s.screen_off {
@@ -1002,8 +1072,40 @@ pub fn on_key(k: crate::keys::Key) {
             if s.screen_off && ui.global::<Sys>().get_snd_lock() && ui.global::<Sys>().get_ringer() == 0 {
                 play_system(crate::feedback::Sound::Lock, 0.4);
             }
+            if s.screen_off {
+                if ui.global::<Sys>().get_smart_aod() {
+                    let live_now = s.live;
+                    drop(s);
+                    enter_aod(&ui, 15);
+                    if live_now {
+                        std::thread::spawn(|| {
+                            sys::helper(&["ui", "off"]);
+                        });
+                    }
+                    #[cfg(feature = "native")]
+                    {
+                        crate::ctl_wl::screen(&ui, false);
+                        if live_now {
+                            if let Some(st) = shared() {
+                                if let Ok(s) = st.try_borrow() {
+                                    let keep = standby_keep(&s);
+                                    let keep_android = s.recents.iter().any(|r| r.android && keep.contains(&r.id));
+                                    crate::ctl_wl::standby_enter(&keep, keep_android);
+                                }
+                            }
+                            let t = slint::Timer::default();
+                            t.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(60), standby_clean);
+                            STANDBY.with(|x| *x.borrow_mut() = Some(t));
+                        }
+                    }
+                    return;
+                }
+            }
             if s.live {
                 sys::set_screen(!s.screen_off);
+            }
+            if !s.screen_off {
+                crate::ctl_bright::screen_on();
             }
             // CPU floor: responsive while the screen is on, idle when it is off
             let on = !s.screen_off;
@@ -1697,6 +1799,9 @@ fn plug_changed(ui: &AppWindow, ch: bool) {
             if s.get_snd_charge() && s.get_ringer() == 0 && HAS_AUDIO.with(|a| a.get()) {
                 play_system(crate::feedback::Sound::Unplug, s.get_volume().max(0.3));
             }
+            if ui.global::<Shell>().get_screen_off() && ui.global::<Shell>().get_aod_visible() {
+                enter_aod(ui, 10);
+            }
         }
         if PREV_CHARGING.with(|p| p.replace(Some(ch))) == Some(false) && ch {
             // Always a buzz, so the plug is felt even in silent mode
@@ -1707,6 +1812,7 @@ fn plug_changed(ui: &AppWindow, ch: bool) {
             // Wake the screen for a moment (even from off) and show the charging animation
             let shell = ui.global::<Shell>();
             let was_off = shell.get_screen_off();
+            exit_aod(ui);
             shell.set_screen_off(false);
             shell.set_charge_anim(true);
             let t = slint::Timer::default();
@@ -1717,6 +1823,9 @@ fn plug_changed(ui: &AppWindow, ch: bool) {
                     if was_off {
                         shell.set_screen_off(true);
                         shell.set_wl_kb(false);
+                        if ui.global::<Sys>().get_smart_aod() {
+                            enter_aod(&ui, 15);
+                        }
                     }
                 }
             });
@@ -1833,6 +1942,7 @@ fn push_power(ui: &AppWindow, hw: &Hw) {
     }.into());
     s.set_bat_health(match p.health {
         Some(h) => format!("{h}%"),
+        None if p.capacity_mah > 0.0 => format!("Not measured by kernel (design {:.0} mAh)", p.capacity_mah),
         None => "Not reported by this battery".to_string(),
     }.into());
     s.set_bat_cycles(match p.cycles {
@@ -2102,6 +2212,7 @@ pub fn push_toggles(ui: &AppWindow, st: &State) {
             "night" => pref("nightlight"),
             "rot" => sysg.get_auto_rotate(),
             "abright" => pref("autobright"),
+            "alarm" => !ui.global::<Clock>().get_next_alarm().is_empty(),
             "detox" => ui.global::<crate::DetoxG>().get_active(),
             "rec" => crate::ctl_rec::is_recording(),
             "caffeine" => sysg.get_caffeine(),
@@ -2127,9 +2238,10 @@ pub fn push_toggles(ui: &AppWindow, st: &State) {
         };
         ToggleItem { id: t.id.into(), label: label.into(), glyph: glyph(ui, t.id), on }
     };
+    let hide_android = st.live && !sys::waydroid_installed();
     let order = qs_order(st);
-    let v: Vec<ToggleItem> = order.iter().filter_map(|id| st.toggles.iter().find(|t| t.id == id)).map(item).collect();
-    let hidden: Vec<ToggleItem> = st.toggles.iter().filter(|t| !order.iter().any(|o| o == t.id)).map(item).collect();
+    let v: Vec<ToggleItem> = order.iter().filter(|id| !(hide_android && id.as_str() == "android")).filter_map(|id| st.toggles.iter().find(|t| t.id == id)).map(item).collect();
+    let hidden: Vec<ToggleItem> = st.toggles.iter().filter(|t| !(hide_android && t.id == "android") && !order.iter().any(|o| o == t.id)).map(item).collect();
     let s = ui.global::<Sys>();
     s.set_toggles(model(v));
     s.set_toggles_hidden(model(hidden));
@@ -2898,6 +3010,24 @@ fn install_update(ui: &AppWindow, live: bool) {
                     }
                     planned_restart();
                 });
+            } else if ok && gtolte {
+                let need_reboot = std::path::Path::new("/run/cheip-need-reboot").exists();
+                s.set_update_available(false);
+                s.set_update_ready(true);
+                s.set_update_state(if need_reboot { "Kernel + OS updated! Rebooting in 3s…" } else { "Updated! Restarting in 3s…" }.into());
+                toast(&ui, if need_reboot { "Kernel + OS updated. Rebooting…" } else { "Updated! Restarting Cheip OS…" });
+                slint::Timer::single_shot(std::time::Duration::from_millis(3000), move || {
+                    if let Some(st) = shared() {
+                        if let Ok(st) = st.try_borrow() {
+                            st.store.save_sync();
+                        }
+                    }
+                    if need_reboot {
+                        let _ = crate::system::helper(&["power", "reboot"]);
+                    } else {
+                        planned_restart();
+                    }
+                });
             } else if ok {
                 s.set_update_available(false);
                 s.set_update_ready(true);
@@ -2963,6 +3093,12 @@ pub fn set_lite_pref(ui: &AppWindow, on: bool) {
     let software = std::env::var("SLINT_BACKEND").map(|b| b.contains("software")).unwrap_or(false)
         || std::env::var("CHEIP_RENDERER").map(|r| r == "software").unwrap_or(false);
     ui.global::<Theme>().set_lite(on || software);
+}
+
+/// Remove animations (0ms everywhere): sets both Theme.no-anim and lite mode
+pub fn set_no_anim_pref(ui: &AppWindow, on: bool) {
+    ui.global::<Theme>().set_no_anim(on);
+    set_lite_pref(ui, on);
 }
 
 /// Display size: small, default, large. A step of this screen's own scale
@@ -3445,6 +3581,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             let on = !s.store.data.prefs.get("autorotate").map(|v| v == "1").unwrap_or(false);
             drop(s);
             crate::ctl_rotate::set(&ui, on);
+            toast(&ui, if on { "Auto-rotate ON" } else { "Orientation locked" });
+            return;
+        }
+        if id.as_str() == "alarm" {
+            drop(s);
+            ui.global::<Shell>().set_controls_open(false);
+            ui.global::<Clock>().set_tab(0);
+            ui.global::<Shell>().invoke_open_app("clock".into(), 180.0, 60.0, 56.0);
             return;
         }
         if id.as_str() == "abright" {
@@ -3466,6 +3610,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             push_toggles(&ui, &s);
             drop(s);
             update_night(&ui);
+            toast(&ui, if on { "Night Light ON" } else { "Night Light OFF" });
             return;
         }
         if id.as_str() == "eco" {
@@ -3616,13 +3761,55 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             s.store.save();
             crate::ctl_style::apply_from(&ui, &s);
         }
-        if id.as_str() == "alarm" {
-            drop(s);
-            ui.global::<Shell>().set_controls_open(false);
-            ui.global::<Shell>().invoke_open_app("clock".into(), 180.0, 60.0, 56.0);
-            return;
-        }
+        let tip = match id.as_str() {
+            "dnd" => Some(if s.toggle_on("dnd") { "Do Not Disturb ON" } else { "Do Not Disturb OFF" }),
+            "airplane" => Some(if s.toggle_on("airplane") { "Airplane mode ON" } else { "Airplane mode OFF" }),
+            "gps" => Some(if s.toggle_on("gps") { "Location ON" } else { "Location OFF" }),
+            "dati" => Some(if s.toggle_on("dati") { "Mobile data ON" } else { "Mobile data OFF" }),
+            _ => None,
+        };
         push_toggles(&ui, &s);
+        if let Some(m) = tip {
+            drop(s);
+            toast(&ui, m);
+        }
+    }));
+    // Long-press on any Quick Settings tile opens its detailed Settings page or app
+    sysg.on_toggle_hold(with!(ui, st, |ui, _s, id| {
+        drop(_s);
+        let sh = ui.global::<Shell>();
+        sh.set_controls_open(false);
+        let open_set = |page: &str| {
+            ui.global::<Settings>().invoke_open_page(page.into());
+            sh.invoke_open_app("settings".into(), 180.0, 80.0, 48.0);
+        };
+        match id.as_str() {
+            "wifi" => open_set("wifi"),
+            "bt" => open_set("devices"),
+            "dati" | "airplane" => open_set("network"),
+            "dnd" => open_set("sound"),
+            "dark" => open_set("style"),
+            "eco" | "perf" => open_set("battery"),
+            "night" => open_set("nightlight"),
+            "rot" | "abright" | "gray" | "caffeine" | "sleeptimer" => open_set("display"),
+            "gps" => open_set("location"),
+            "android" => open_set("android"),
+            "detox" => sh.invoke_open_app("detox".into(), 180.0, 80.0, 48.0),
+            "alarm" => {
+                ui.global::<Clock>().set_tab(0);
+                sh.invoke_open_app("clock".into(), 180.0, 80.0, 48.0);
+            }
+            "shot" | "rec" => sh.invoke_open_app("files".into(), 180.0, 80.0, 48.0),
+            "clean" | "adblock" | "mini" | "tlock" => sh.invoke_open_app("gadgets".into(), 180.0, 80.0, 48.0),
+            "torcia" => {
+                if !sys::has_hw_torch() {
+                    set_screen_torch(&ui, true);
+                } else {
+                    open_set("display");
+                }
+            }
+            _ => open_set(""),
+        }
     }));
     sysg.on_brightness_changed(with!(ui, st, |_ui, s, v| {
         if s.live {
@@ -4279,12 +4466,16 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             c.set(d);
             ok
         });
-        if !fired {
-            return;
-        }
         let Some(ui) = ui_handle() else { return };
         let was_off = ui.global::<Shell>().get_screen_off();
         let sysg = ui.global::<Sys>();
+        if !fired {
+            // Single tap on off screen: glance Smart AOD for 12s (pocket-safe)
+            if was_off && sysg.get_smart_aod() {
+                enter_aod(&ui, 12);
+            }
+            return;
+        }
         if was_off {
             if !sysg.get_double_tap_wake() {
                 return;
@@ -4297,13 +4488,8 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         } else if !sysg.get_double_tap_sleep() {
             return;
         }
+        // Double-tap wakes onto the Lock Screen (never bypasses Lock Screen) or sleeps the screen
         on_key(crate::keys::Key::Power);
-        if was_off {
-            let g = ui.global::<Shell>();
-            if !g.get_screen_off() && sysg.get_lock_type() == 0 {
-                g.invoke_unlock();
-            }
-        }
     });
     shell.on_unlock_touch(with!(ui, st, |ui, s| {
         ui.global::<Shell>().set_touch_locked(false);
@@ -4640,7 +4826,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         let timeout = s.store.data.prefs.get("screen_timeout").and_then(|v| v.parse().ok()).unwrap_or(1);
         ui.global::<Sys>().set_screen_timeout(timeout);
         if s.store.data.prefs.get("noanim").map(|v| v == "1").unwrap_or(false) {
-            set_lite_pref(ui, true);
+            set_no_anim_pref(ui, true);
         }
         ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").map(|v| v == "1").unwrap_or(false));
         // Battery Saver as the system left it (it survives a reboot)
@@ -4676,6 +4862,15 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                     s.store.data.prefs.insert("qs_tiles".into(), v.join(","));
                 }
                 s.store.data.prefs.insert("qs_gtolte_v1".into(), "1".into());
+                s.store.save();
+            }
+            // Pin Gadgets app near the front of Home (right next to Settings) on upgrade
+            if !s.store.data.prefs.contains_key("home_gadgets_v1") {
+                if !s.store.data.app_order.is_empty() && !s.store.data.app_order.iter().any(|x| x == "gadgets") {
+                    let pos = 1.min(s.store.data.app_order.len());
+                    s.store.data.app_order.insert(pos, "gadgets".into());
+                }
+                s.store.data.prefs.insert("home_gadgets_v1".into(), "1".into());
                 s.store.save();
             }
         }
@@ -4729,6 +4924,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         crate::ctl_wl::THREE_FINGER_SHOT_ON.store(tf_shot, std::sync::atomic::Ordering::Relaxed);
         sysg.set_standby_desk(pf("standby_desk").map(|v| v > 0.5).unwrap_or(true));
         sysg.set_standby_photos(pf("standby_photos").map(|v| v > 0.5).unwrap_or(false));
+        sysg.set_smart_aod(pf("smart_aod").map(|v| v > 0.5).unwrap_or(true));
         sysg.set_bedtime_on(pf("bedtime").map(|v| v > 0.5).unwrap_or(false));
         let ah = pf("android_autohib").map(|v| v > 0.5).unwrap_or(true);
         sysg.set_android_autohib(ah);
@@ -4835,6 +5031,9 @@ pub fn start_timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
                 }
             }
             push_clock(&ui, Local::now().naive_local());
+            if ui.global::<Shell>().get_screen_off() && ui.global::<Shell>().get_aod_visible() {
+                ui.global::<Shell>().set_aod_shift(((Local::now().minute() % 7) as i32) - 3);
+            }
             // Sleep timer countdown (0 overhead when inactive)
             sleep_timer_tick(&ui);
             // StandBy Digital Photo Frame cycler (every 15s, ONLY while active in photo mode)

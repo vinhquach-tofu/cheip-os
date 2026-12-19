@@ -8,6 +8,7 @@ use std::fs;
 pub const DEFAULT_MANIFEST: &str = "https://cheipstudio-cmyk.github.io/cheip-os/ota/stable/manifest.json";
 pub const GTOLTE_RELEASE_API: &str = "https://api.github.com/repos/vinhquach-tofu/cheip-os/releases/tags/gtolte-dev";
 pub const GTOLTE_SHA_URL: &str = "https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev/cheip-shell-aarch64-skia.sha256";
+pub const GTOLTE_CHANGELOG_URL: &str = "https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev/gtolte-changelog.txt";
 
 #[derive(Debug, Clone)]
 pub struct GtolteUpdate {
@@ -39,10 +40,11 @@ pub fn local_gtolte_sha() -> String {
     String::new()
 }
 
-/// Parse optional GitHub release JSON + `.sha256` file content into a GtolteUpdate summary
-pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> Result<GtolteUpdate, String> {
+/// Parse optional GitHub release JSON + `.sha256` + changelog text into a GtolteUpdate summary
+pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str, changelog_text: &str) -> Result<GtolteUpdate, String> {
     let mut tag = "gtolte-dev".to_string();
     let mut updated_at = String::new();
+    let mut body_fallback = String::new();
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(rel_json) {
         if let Some(t) = v["tag_name"].as_str() {
             tag = t.to_string();
@@ -55,6 +57,12 @@ pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> 
                 }
             }
         }
+        if let Some(b) = v["body"].as_str() {
+            let bullets: Vec<&str> = b.lines().map(str::trim).filter(|l| l.starts_with('-') || l.starts_with('•') || l.starts_with('*')).take(6).collect();
+            if !bullets.is_empty() {
+                body_fallback = bullets.join("\n");
+            }
+        }
     }
     let sha256 = sha_text.split_whitespace().next().unwrap_or("").trim().to_lowercase();
     if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -63,10 +71,20 @@ pub fn parse_gtolte_release(rel_json: &str, sha_text: &str, local_sha: &str) -> 
     let date_short = updated_at.get(0..10).unwrap_or("");
     let short_sha = &sha256[..8];
     let available = local_sha.is_empty() || local_sha != sha256;
-    let notes = if date_short.is_empty() {
+    let header = if date_short.is_empty() {
         format!("SM-T295 gtolte-dev ({short_sha})")
     } else {
         format!("SM-T295 gtolte-dev ({date_short} · {short_sha})")
+    };
+    let raw_log = if !changelog_text.trim().is_empty() { changelog_text.trim() } else { body_fallback.trim() };
+    let notes = if raw_log.is_empty() {
+        header
+    } else {
+        let mut lines: Vec<&str> = raw_log.lines().map(str::trim).filter(|l| !l.is_empty()).take(8).collect();
+        let joined = lines.join("\n");
+        let clipped: String = joined.chars().take(650).collect();
+        lines.clear();
+        format!("{header}\n\n{clipped}")
     };
     Ok(GtolteUpdate {
         tag,
@@ -86,6 +104,13 @@ pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
         .map_err(|e| e.to_string())?
         .into_string()
         .map_err(|e| e.to_string())?;
+    let changelog = ureq::get(GTOLTE_CHANGELOG_URL)
+        .set("User-Agent", "CheipOS-gtolte")
+        .timeout(std::time::Duration::from_secs(10))
+        .call()
+        .ok()
+        .and_then(|r| r.into_string().ok())
+        .unwrap_or_default();
     // Release metadata API is best-effort (avoids failing on unauthenticated API rate limits)
     let rel = ureq::get(GTOLTE_RELEASE_API)
         .set("User-Agent", "CheipOS-gtolte")
@@ -94,7 +119,7 @@ pub fn fetch_gtolte() -> Result<GtolteUpdate, String> {
         .ok()
         .and_then(|r| r.into_string().ok())
         .unwrap_or_default();
-    parse_gtolte_release(&rel, &sha, &local_gtolte_sha())
+    parse_gtolte_release(&rel, &sha, &local_gtolte_sha(), &changelog)
 }
 
 #[cfg(not(feature = "native"))]
@@ -215,10 +240,12 @@ mod tests {
     fn gtolte_release_sha_compare() {
         let rel = r#"{"tag_name":"gtolte-dev","assets":[{"name":"cheip-shell-aarch64-skia","updated_at":"2026-12-18T18:00:00Z"}]}"#;
         let sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  cheip-shell-aarch64-skia\n";
-        let up = parse_gtolte_release(rel, sha, "").unwrap();
+        let log = "• Fix 4G LTE modem & voice\n• Deep standby battery fix\n";
+        let up = parse_gtolte_release(rel, sha, "", log).unwrap();
         assert!(up.available);
         assert!(up.notes.contains("2026-12-18"));
-        let same = parse_gtolte_release(rel, sha, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        assert!(up.notes.contains("Fix 4G LTE modem"));
+        let same = parse_gtolte_release(rel, sha, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", log).unwrap();
         assert!(!same.available);
     }
 }

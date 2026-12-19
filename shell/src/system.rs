@@ -432,9 +432,14 @@ pub fn power_info() -> PowerInfo {
             continue;
         }
         let num = |f: &str| read_trim(d.join(f)).and_then(|v| v.parse::<f64>().ok());
+        let has_cycles = num("cycle_count").is_some_and(|c| c > 0.0);
         if let (Some(full), Some(design)) = (num("charge_full").or(num("energy_full")), num("charge_full_design").or(num("energy_full_design"))) {
             if design > 0.0 {
-                info.health = Some(((full / design) * 100.0).round().clamp(1.0, 100.0) as i32);
+                // Mainline drivers like qcom pmi632 hardcode charge_full == charge_full_design
+                // with no cycle_count; skip reporting a misleading "100%" when wear is not measured.
+                if (full - design).abs() > 1000.0 || has_cycles {
+                    info.health = Some(((full / design) * 100.0).round().clamp(1.0, 100.0) as i32);
+                }
             }
         }
         // Populate real fuel-gauge mAh and current on devices with kernel battery drivers (e.g. pmi632)

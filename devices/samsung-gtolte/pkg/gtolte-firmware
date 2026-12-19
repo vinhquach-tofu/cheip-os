@@ -172,6 +172,19 @@ for _m in qcom_bam_dmux rpmsg_wwan_ctrl q6voice; do
 	modprobe "$_m" 2>/dev/null || true
 done
 
+# Decouple SDM429 rpmsg AT ports (wwan0at0/at1) from qcom-soc so ModemManager binds
+# the generic AT plugin immediately for SIM registration, signal, voice calls & SMS.
+if [ ! -f /etc/udev/rules.d/99-gtolte-modem.rules ]; then
+	mkdir -p /etc/udev/rules.d
+	cat > /etc/udev/rules.d/99-gtolte-modem.rules <<-'EOF'
+	SUBSYSTEM=="wwan", KERNEL=="wwan0at*", ENV{ID_MM_PHYSDEV_UID}="gtolte-at"
+	SUBSYSTEM=="wwan", KERNEL=="wwan0at*", ENV{ID_MM_DEVICE_PROCESS}="1"
+	EOF
+	udevadm control --reload-rules 2>/dev/null || true
+	udevadm trigger --subsystem-match=wwan 2>/dev/null || true
+	(sleep 3; mmcli -S >/dev/null 2>&1 || true) </dev/null >/dev/null 2>&1 &
+fi
+
 # Calibrated natural-color SoftISP tuning for hi846 rear & gc2375h front:
 # - Both sensors output a 10-bit black pedestal of 64 (= 4096 in 16-bit).
 # - Balanced natural CCM eliminates both raw gray washout and imx355 green cast

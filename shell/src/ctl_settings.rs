@@ -387,7 +387,7 @@ fn note(t: &str) -> SRow {
 /// Valori a scelta: la riga mostra il valore e un tocco passa al successivo
 // (no lists without a row: Performance, USB mode, Private DNS, animation
 // scale and the old screen timeout list did nothing and are gone)
-const OPTIONS: [(&str, &[&str]); 8] = [
+const OPTIONS: [(&str, &[&str]); 9] = [
     ("zram", &["512 MB", "768 MB", "1 GB", "Off", "256 MB"]),
     ("nightsched", &crate::night::SCHEDULES),
     ("lockscreen", &["Show all notifications", "Don't show notifications"]),
@@ -396,12 +396,21 @@ const OPTIONS: [(&str, &[&str]); 8] = [
     ("gridcols", &["4 columns, rows that fit", "4 x 4 (columns x rows)", "4 x 3", "3 x 4", "3 x 3", "2 columns, big icons"]),
     ("iconsize", &["Small", "Normal", "Large"]),
     ("gridtab", &["As many columns as fit", "7 columns", "6 columns", "5 columns", "4 columns", "3 columns"]),
+    ("dev_gov", &["schedutil", "performance", "powersave", "ondemand"]),
 ];
 
 fn opt(st: &State, k: &str) -> String {
     if k == "lang" {
         let cur = crate::i18n::current();
         return crate::i18n::languages().iter().find(|(c, _)| *c == cur).map(|(_, n)| n.to_string()).unwrap_or_else(|| "English".into());
+    }
+    if k == "dev_gov" {
+        if let Ok(g) = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") {
+            let g = g.trim();
+            if !g.is_empty() {
+                return g.to_string();
+            }
+        }
     }
     if let Some(v) = st.store.data.prefs.get(k) {
         return v.clone();
@@ -448,6 +457,7 @@ fn opt_title(k: &str) -> &'static str {
         "nightsched" => "Night Light turns on",
         "gridcols" | "gridtab" => "Home grid",
         "iconsize" => "Icon size",
+        "dev_gov" => "CPU governor",
         _ => "Choose",
     }
 }
@@ -499,6 +509,15 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
                 crate::controller::update_night(&ui);
             }
         });
+    }
+    if k == "dev_gov" {
+        let gov = val.to_string();
+        if s.live {
+            std::thread::spawn(move || {
+                crate::system::helper(&["governor", &gov]);
+            });
+        }
+        toast(ui, &format!("CPU governor set to {val}"));
     }
 }
 
@@ -730,7 +749,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             sw("x:autobright", "Adaptive brightness", if hw().light { "Follows the light around you" } else { "Bright by day, dim at night" }, pb(st, "autobright", false)),
             if hw().accel || !st.live { sw("x:autorotate", "Auto-rotate screen", crate::system::dev_str("Apps turn with the phone, the home stays upright"), pb(st, "autorotate", false)) } else { off("Auto-rotate screen", "Needs a sensor driver") },
             sw("p:dt_sleep", "Double-tap to turn off screen", "Tap twice on the status bar, empty home, or lock screen", pb(st, "dt_sleep", true)),
-            sw("p:dt_wake", "Double-tap to wake and unlock", "Tap twice on the turned-off screen before deep sleep", pb(st, "dt_wake", true)),
+            sw("p:dt_wake", "Double-tap to wake lock screen", "Tap twice on the off screen to wake onto Lock screen", pb(st, "dt_wake", true)),
+            sw("p:smart_aod", "Smart Always-On Display (AOD)", "Dim clock & alerts on tap/lock (15s on battery, stays on while charging)", pb(st, "smart_aod", true)),
             nav("nav:nightlight", "Night Light", &night_label(st), i.get_nightlight_f()),
             val("", "System navigation", "3-button or gesture navigation"),
             nav("nav:gestures", "Gestures", "What pressing power twice opens", i.get_gesture_f()),
@@ -848,12 +868,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             }
             v.extend([
                 h("More"),
+                nav("nav:developer", "Developer options", "FPS, animations, CPU governor, tools, reboot modes", i.get_tune()),
                 nav("nav:reset", "Reset options", "", i.get_restart()),
             ]);
-            // unlocked by tapping Build number seven times in About phone
-            if pb(st, "dev", false) {
-                v.push(nav("nav:developer", "Developer options", "Frame rate, test updates", i.get_tune()));
-            }
             // dual boot: only where the other system's boot partition is
             if !st.live || sys::has_windows_boot() {
                 v.push(act("act:windows", "Restart into Windows Phone", if WIN_ARMED.with(|e| e.get()) { "Tap again to restart now" } else { "Windows starts first after this" }, i.get_restart()));
@@ -867,7 +884,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             h("Quick actions"),
             val("opt:powerapp", "Press power twice", &format!("Opens: {}", opt(st, "powerapp"))),
             sw("p:dt_sleep", "Double-tap to turn off screen", "Tap twice on the status bar, empty home, or lock screen", pb(st, "dt_sleep", true)),
-            sw("p:dt_wake", "Double-tap to wake and unlock", "Tap twice on the turned-off screen before deep sleep", pb(st, "dt_wake", true)),
+            sw("p:dt_wake", "Double-tap to wake lock screen", "Tap twice on the off screen to wake onto Lock screen", pb(st, "dt_wake", true)),
+            sw("p:smart_aod", "Smart Always-On Display (AOD)", "Dim clock & alerts on tap/lock (15s on battery, stays on while charging)", pb(st, "smart_aod", true)),
             sw("p:three_finger_shot", "3-finger swipe screenshot", "Swipe down with 3 fingers anywhere to take a screenshot", pb(st, "three_finger_shot", true)),
             sw("p:vol_skip", "Hold Volume to skip track", "Hold Vol+ / Vol− while screen is off to skip music", pb(st, "vol_skip", true)),
             sw("p:pocket_mode", "Smart pocket mode", "Block accidental double-tap wake when covered", pb(st, "pocket_mode", true)),
@@ -891,11 +909,28 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             act("act:resetprefs", "Reset app preferences", "Settings go back to their defaults, some after a restart. The screen lock stays", i.get_tune()),
             danger("act:erase", "Erase all data", if ERASE_ARMED.with(|e| e.get()) { "Tap again to erase notes, messages, calls and alarms" } else { "Notes, messages, contacts, alarms" }),
         ]),
-        "developer" => ("Developer options".into(), vec![
-            sw("p:fps", "Show frame rate", "Frames per second and renderer, in a corner", pb(st, "fps", false)),
-            sw("ch:test", "Test updates", "New builds first, may have bugs", if st.live { crate::update::channel() == "test" } else { pb(st, "ch_test", false) }),
-            sw("x:remote", "USB repair access", "Lets the Cheip OS developer connect over the USB cable with his key, to fix this phone. From the next start", std::path::Path::new("/var/lib/cheip/remote-on").exists()),
-        ]),
+        "developer" => {
+            let sysg = ui.global::<Sys>();
+            ("Developer options".into(), vec![
+                h("Rendering & UI"),
+                sw("p:fps", "Show frame rate", "Frames per second and GPU renderer overlay", pb(st, "fps", false)),
+                sw("p:noanim", "Remove all animations", "Instant 0 ms transitions across the shell", pb(st, "noanim", false)),
+                sw("t:caffeine", "Stay awake", "Keep screen on without auto timeout", sysg.get_caffeine()),
+                h("Hardware & Kernel"),
+                val("opt:dev_gov", "CPU governor", &opt(st, "dev_gov")),
+                val("", "Kernel", &sysg.get_kernel()),
+                val("", "CPU / GPU", &format!("{} · {}", sysg.get_cpu_clock(), sysg.get_gpu_clock())),
+                val("", "USB SSH (NCM)", "cheip@172.16.42.1 (port 22)"),
+                h("Tools & Boot Modes"),
+                act("act:open_gadgets", "Hardware & Modem Lab (Gadgets)", "Modem AT console, port scanner, hotspot, USB HID, PC Companion", i.get_dashboard_f()),
+                act("act:open_log", "System log & live diagnostics", "Battery, GPU, Wi-Fi, USB and kernel logs", i.get_code_f()),
+                act("act:reboot_bl", "Reboot to Fastboot / Bootloader", "Restarts straight into lk2nd fastboot mode", i.get_restart()),
+                act("act:reboot_rec", "Reboot to Recovery", "Restarts into recovery mode", i.get_restart()),
+                h("Updates & Remote"),
+                sw("ch:test", "Test updates", "New builds first, may have bugs", if st.live { crate::update::channel() == "test" } else { pb(st, "ch_test", false) }),
+                sw("x:remote", "USB repair access", "Lets the Cheip OS developer connect over the USB cable with his key, to fix this phone. From the next start", std::path::Path::new("/var/lib/cheip/remote-on").exists()),
+            ])
+        }
         "about" => {
             let sysg = ui.global::<Sys>();
             let cores = std::fs::read_dir("/sys/devices/system/cpu").map(|d| d.flatten().filter(|e| { let n = e.file_name().to_string_lossy().to_string(); n.starts_with("cpu") && n[3..].chars().all(|c| c.is_ascii_digit()) && n.len() > 3 }).count()).unwrap_or(0);
@@ -1079,8 +1114,11 @@ fn show(ui: &AppWindow, st: &State) {
                 match p.as_str() {
                     "wifi" => scan(ui, None),
                     "storage" => storage_scan(ui, st),
+                    "style" => crate::ctl_style::refresh_photos(ui),
                     _ => {}
                 }
+            } else if p == "style" {
+                crate::ctl_style::refresh_photos(ui);
             }
         }
         Some(p) => {
@@ -1487,13 +1525,38 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 b.get()
             });
             if pb(&s, "dev", false) {
-                toast(&ui, "Developer options are already on");
+                push_page(&ui, &s, "developer");
             } else if n >= 7 {
                 s.store.data.prefs.insert("dev".into(), "1".into());
                 s.store.save();
-                toast(&ui, "Developer options are on, in Settings > System");
+                toast(&ui, "Developer options enabled");
+                push_page(&ui, &s, "developer");
             } else if n >= 3 {
-                toast(&ui, &format!("{} more taps to enable developer options", 7 - n));
+                toast(&ui, &format!("{} more taps to open developer options", 7 - n));
+            }
+        } else if key == "act:open_gadgets" {
+            drop(s);
+            ui.global::<Shell>().invoke_open_app("gadgets".into(), 180.0, 260.0, 56.0);
+        } else if key == "act:open_log" {
+            drop(s);
+            ui.global::<Shell>().invoke_open_app("log".into(), 180.0, 260.0, 56.0);
+        } else if key == "act:reboot_bl" {
+            if s.live {
+                toast(&ui, "Rebooting to Fastboot (lk2nd)…");
+                std::thread::spawn(|| {
+                    crate::system::helper(&["power", "bootloader"]);
+                });
+            } else {
+                toast(&ui, "Reboot to Fastboot (demo)");
+            }
+        } else if key == "act:reboot_rec" {
+            if s.live {
+                toast(&ui, "Rebooting to Recovery…");
+                std::thread::spawn(|| {
+                    crate::system::helper(&["power", "recovery"]);
+                });
+            } else {
+                toast(&ui, "Reboot to Recovery (demo)");
             }
         } else if key == "act:wifirestart" {
             if s.live && !busy_now() {
@@ -1767,7 +1830,12 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     crate::controller::set_h24(on);
                 }
                 if k == "noanim" {
-                    crate::controller::set_lite_pref(&ui, on);
+                    crate::controller::set_no_anim_pref(&ui, on);
+                    toast(&ui, if on { "Animations removed (0 ms)" } else { "Animations restored" });
+                }
+                if k == "smart_aod" {
+                    ui.global::<Sys>().set_smart_aod(on);
+                    toast(&ui, if on { "Smart AOD ON (15s on battery, always on while charging)" } else { "Smart AOD OFF" });
                 }
                 if k == "labels" {
                     ui.global::<Style>().set_labels(on);

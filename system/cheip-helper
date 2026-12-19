@@ -1090,7 +1090,7 @@ CONF
 				esac
 				Q=$(ls /dev/wwan0qmi* 2>/dev/null | head -1)
 				[ -n "$Q" ] || Q="qrtr://0"
-				if command -v mmcli >/dev/null 2>&1 && mmcli -m 0 --set-allowed-modes="$MM" >/dev/null 2>&1; then
+				if command -v mmcli >/dev/null 2>&1 && mmcli -m any --set-allowed-modes="$MM" >/dev/null 2>&1; then
 					echo "mode=$MODE (mmcli)"
 				elif command -v qmicli >/dev/null 2>&1 && timeout 10 qmicli -p -d "$Q" --nas-set-system-selection-preference="$QM" >/dev/null 2>&1; then
 					echo "mode=$MODE (qmi)"
@@ -1128,7 +1128,7 @@ finally:
     os.close(fd)
 PY
 				elif command -v mmcli >/dev/null 2>&1; then
-					timeout 8 mmcli -m 0 --command="$CMD" 2>&1 || true
+					timeout 8 mmcli -m any --command="$CMD" 2>&1 || true
 				else
 					echo "no AT port (/dev/wwan0at0)" >&2; exit 1
 				fi
@@ -1137,7 +1137,7 @@ PY
 				CODE="${3:-}"
 				echo "$CODE" | grep -Eqx '[*#0-9]{2,20}#' || { echo "invalid USSD code" >&2; exit 2; }
 				command -v mmcli >/dev/null 2>&1 || { echo "mmcli missing" >&2; exit 1; }
-				timeout 20 mmcli -m 0 --3gpp-ussd-initiate="$CODE" 2>&1 || true
+				timeout 20 mmcli -m any --3gpp-ussd-initiate="$CODE" 2>&1 || true
 				;;
 			*) echo "uso: modem reprobe|gps-on|band|at|ussd" >&2; exit 2 ;;
 		esac
@@ -1796,9 +1796,9 @@ EOF
 				command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg missing" >&2; exit 1; }
 				ODIR=$(dirname "$OUT")
 				mkdir -p "$ODIR"
-				ENC="libx264 -preset ultrafast -crf 26"
-				if [ -e /dev/video7 ] && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_v4l2m2m; then
-					ENC="h264_v4l2m2m -b:v 3500k"
+				ENC="libx264 -preset ultrafast -threads 2 -crf 26"
+				if grep -qi "venus-encoder" /sys/class/video4linux/video*/name 2>/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_v4l2m2m; then
+					ENC="h264_v4l2m2m -b:v 2500k"
 				fi
 				printf '%s\n' "$OUT" > /run/cheip-rec.out
 				# shellcheck disable=SC2086
@@ -2035,7 +2035,7 @@ PY
 				GOV=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "?")
 				M0=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0)
 				M0=$((M0 / 1000))
-				ONC=$(grep -c '^1$' /sys/devices/system/cpu/cpu*/online 2>/dev/null || true)
+				ONC=$(cat /sys/devices/system/cpu/cpu*/online 2>/dev/null | grep -c '^1$' || true)
 				[ -n "$ONC" ] && ONC=$((ONC + 1)) || ONC=$(nproc 2>/dev/null || echo 4)
 				CT=0; GT=0; BT=0
 				for z in /sys/class/thermal/thermal_zone*; do
@@ -2065,7 +2065,7 @@ PY
 				done
 				MOD="No modem"
 				if command -v mmcli >/dev/null 2>&1; then
-					MI=$(timeout 3 mmcli -m 0 2>/dev/null || true)
+					MI=$(timeout 3 mmcli -m any 2>/dev/null || true)
 					if [ -n "$MI" ]; then
 						OP=$(echo "$MI" | sed -n 's/.*operator name: *//p' | head -n 1)
 						SQ=$(echo "$MI" | sed -n 's/.*signal quality: *//p' | head -n 1 | awk '{print $1}')
@@ -2081,8 +2081,8 @@ PY
 				case "${3:-}" in
 					dmesg)    dmesg 2>/dev/null | tail -n 30 ;;
 					mem)      free -m 2>/dev/null; echo "--- SWAPS ---"; cat /proc/swaps 2>/dev/null ;;
-					net)      ip -br addr 2>/dev/null; echo "--- ROUTES ---"; ip route 2>/dev/null | head -n 10 ;;
-					modem)    mmcli -L 2>/dev/null; mmcli -m 0 2>/dev/null | grep -E 'manufacturer|model|state|power|access|signal|operator|imei|number' | head -n 20 ;;
+					net)      ip -o -4 addr 2>/dev/null; echo "--- LINKS ---"; ip -o link show 2>/dev/null | awk '{print $2, $9}'; echo "--- ROUTES ---"; ip route 2>/dev/null | head -n 10 ;;
+					modem)    mmcli -L 2>/dev/null; mmcli -m any 2>/dev/null | grep -E 'manufacturer|model|state|power|access|signal|operator|imei|number|plugin|ports' | head -n 22 ;;
 					usb)      echo "=== USB ==="; ls /sys/kernel/config/usb_gadget/cheip/configs/c.1/ 2>/dev/null; echo "=== I2C ==="; ls /dev/i2c-* 2>/dev/null; echo "=== VIDEO ==="; ls /dev/video* 2>/dev/null ;;
 					waydroid) waydroid status 2>/dev/null; echo "--- CFG ---"; grep -E 'gralloc|egl|low_ram|heap|auto_adb|multi_win' /var/lib/waydroid/waydroid.cfg 2>/dev/null ;;
 					proc)     ps -o pid,rss,comm 2>/dev/null | sort -k2 -rn | head -n 18 ;;
@@ -2117,15 +2117,60 @@ PY
 		install -m 755 "$TMPD/cheip-shell" /usr/bin/cheip-shell.new
 		mv -f /usr/bin/cheip-shell.new /usr/bin/cheip-shell
 		echo "$WANT" > /var/lib/cheip/gtolte-shell.sha256
-		echo "80/100" >> "$P"
+		echo "75/100" >> "$P"
 		# Also update system helper scripts if published on the same release
 		if wget -q -T 20 -O "$TMPD/scripts.sha256" "$BASE/gtolte-system-scripts.tar.gz.sha256" 2>/dev/null; then
 			SWANT=$(awk '{print $1; exit}' "$TMPD/scripts.sha256")
 			if wget -q -T 40 -O "$TMPD/scripts.tar.gz" "$BASE/gtolte-system-scripts.tar.gz" 2>/dev/null; then
 				SGOT=$(sha256sum "$TMPD/scripts.tar.gz" | awk '{print $1}')
 				if [ -n "$SWANT" ] && [ "$SGOT" = "$SWANT" ]; then
-					tar -xzf "$TMPD/scripts.tar.gz" -C / >> "$L" 2>&1 || true
+					tar --no-same-owner -xzf "$TMPD/scripts.tar.gz" -C / >> "$L" 2>&1 || true
+					chmod 755 /usr/libexec/cheip/* 2>/dev/null || true
 					echo "$SWANT" > /var/lib/cheip/gtolte-scripts.sha256
+				fi
+			fi
+		fi
+		echo "85/100" >> "$P"
+		# Also update Linux 7.2.8 kernel + modules + initramfs if a newer kernel tarball was published
+		rm -f /run/cheip-need-reboot
+		if wget -q -T 20 -O "$TMPD/kernel.sha256" "$BASE/gtolte-kernel-7.2.8.tar.gz.sha256" 2>/dev/null; then
+			KWANT=$(awk '{print $1; exit}' "$TMPD/kernel.sha256")
+			KCUR=$(awk '{print $1; exit}' /var/lib/cheip/gtolte-kernel.sha256 2>/dev/null || true)
+			if [ -n "$KWANT" ] && [ "$KWANT" != "$KCUR" ]; then
+				if wget -q -T 180 -O "$TMPD/kernel.tar.gz" "$BASE/gtolte-kernel-7.2.8.tar.gz" 2>/dev/null; then
+					KGOT=$(sha256sum "$TMPD/kernel.tar.gz" | awk '{print $1}')
+					if [ "$KGOT" = "$KWANT" ]; then
+						tar --no-same-owner -xzf "$TMPD/kernel.tar.gz" -C / >> "$L" 2>&1 || true
+						KREL=$(tar -tzf "$TMPD/kernel.tar.gz" 2>/dev/null | sed -n 's#^\./lib/modules/\([^/]*\)/.*#\1#p' | head -n 1 || true)
+						[ -f /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb ] && cp -f /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb /boot/dtbs/qcom/sdm429-samsung-gtolte.dtb
+						if [ -n "$KREL" ]; then
+							depmod -a "$KREL" >> "$L" 2>&1 || true
+							mkdir -p /usr/share/kernel/samsung-gtolte
+							printf '%s\n' "$KREL" > /usr/share/kernel/samsung-gtolte/kernel.release
+							cp -f /boot/extlinux/extlinux.conf "$TMPD/extlinux.conf.bak" 2>/dev/null || true
+							command -v mkinitfs >/dev/null 2>&1 && mkinitfs >> "$L" 2>&1 || true
+							[ -s "$TMPD/extlinux.conf.bak" ] && cp -f "$TMPD/extlinux.conf.bak" /boot/extlinux/extlinux.conf 2>/dev/null || true
+						fi
+						[ -f /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb ] && cp -f /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c.dtb /boot/sdm429-samsung-gtolte.dtb
+						# Also sync Image + initramfs + DTBs to the active lk2nd boot partition (LABEL=cheip-boot, mmcblk0p66)
+						CDEV=$(blkid -L cheip-boot 2>/dev/null || true)
+						if [ -n "$CDEV" ] && [ -b "$CDEV" ]; then
+							mkdir -p "$TMPD/cboot"
+							if mount "$CDEV" "$TMPD/cboot" 2>/dev/null; then
+								[ ! -f "$TMPD/cboot/Image.bak" ] && [ -f "$TMPD/cboot/Image" ] && cp -f "$TMPD/cboot/Image" "$TMPD/cboot/Image.bak" 2>/dev/null || true
+								[ ! -f "$TMPD/cboot/initramfs.bak" ] && [ -f "$TMPD/cboot/initramfs" ] && cp -f "$TMPD/cboot/initramfs" "$TMPD/cboot/initramfs.bak" 2>/dev/null || true
+								cp -f /boot/Image "$TMPD/cboot/Image" 2>/dev/null || true
+								cp -f /boot/initramfs "$TMPD/cboot/initramfs" 2>/dev/null || true
+								mkdir -p "$TMPD/cboot/dtbs/qcom"
+								cp -f /boot/dtbs/qcom/sdm429-samsung-gtolte*.dtb "$TMPD/cboot/dtbs/qcom/" 2>/dev/null || true
+								sync
+								umount "$TMPD/cboot" 2>/dev/null || true
+							fi
+						fi
+						echo "$KWANT" > /var/lib/cheip/gtolte-kernel.sha256
+						touch /run/cheip-need-reboot
+						echo "-- kernel updated ($KREL)" >> "$L"
+					fi
 				fi
 			fi
 		fi
@@ -2173,7 +2218,9 @@ PY
 		case "${2:-}" in
 			off) how=poweroff ;;
 			reboot) how=reboot ;;
-			*) echo "uso: power off|reboot" >&2; exit 2 ;;
+			bootloader) how="reboot bootloader" ;;
+			recovery) how="reboot recovery" ;;
+			*) echo "uso: power off|reboot|bootloader|recovery" >&2; exit 2 ;;
 		esac
 		# Fast: the services' own stop took 10-15 s (Android's Python, the
 		# modem, the network one by one). Android goes down at once, every

@@ -248,6 +248,7 @@ export global Sys {
     in-out property <bool> smart-rotate: true;
     in-out property <bool> standby-desk: true;
     in-out property <bool> standby-photos: false;
+    in-out property <bool> smart-aod: true;
     in-out property <bool> bedtime-on: false;
     in-out property <bool> android-autohib: true;
     in-out property <bool> usb-hid: false;
@@ -277,6 +278,7 @@ export global Sys {
     in-out property <bool> update-dialog: false;
     callback reboot-now();
     callback toggle(string);
+    callback toggle-hold(string);
     callback brightness-changed(float);
     callback volume-changed(float);
     callback check-update();
@@ -321,6 +323,9 @@ export global Shell {
     in-out property <ScreenId> screen: ScreenId.lock;
     // Power key: screen black (AMOLED pixels off) and touches ignored
     in property <bool> screen-off: false;
+    // Smart Always-On Display (glances briefly on battery / continuous while charging)
+    in-out property <bool> aod-visible: false;
+    in-out property <int> aod-shift: 0;
     // Screen Torch fallback for tablets/phones without rear LED flash (0 = bright white, 1 = warm lamp, 2 = soft 60%)
     in-out property <bool> screen-torch: false;
     in-out property <int> screen-torch-mode: 0;
@@ -535,6 +540,12 @@ export global Cam {
     // 0 = 4:3, 1 = 16:9 (photos are cut to it)
     in property <int> aspect: 0;
     callback aspect-next();
+    // Video quality & encoder controls (0=480p Smooth, 1=720p Balanced, 2=960p Sharp)
+    in property <int> vid-res: 1;
+    in property <int> vid-qual: 1;
+    in property <bool> hw-enc: true;
+    in property <bool> rec-mic: true;
+    callback vid-res-next();
     in property <bool> grid: false;
     callback grid-toggle();
     // the level line (an option of the app): on, and how far the phone leans
@@ -1117,6 +1128,14 @@ export global Style {
     in property <image> wp-image;
     // the wallpaper blurred (glass behind the PIN pad and sheets)
     in property <image> wp-blur;
+    // optional separate custom Lock Screen wallpaper photo
+    in property <image> lock-image;
+    in property <bool> has-lock-image: false;
+    in property <bool> lock-light: false;
+    in property <color> lock-ink: #ffffff;
+    in property <string> custom-home-name: "";
+    in property <string> custom-lock-name: "";
+    in property <[string]> photo-choices;
     in property <[string]> wallpaper-names: ["Petal", "Lagoon", "Dune", "Bloom", "Graphite", "Aurora", "Ember", "Ocean", "Moss", "Dusk", "Midnight"];
     // 0 cerchio, 1 squircle, 2 cookie, 3 trifoglio, 4 sole
     in-out property <int> icon-shape: 2;
@@ -1140,6 +1159,10 @@ export global Style {
     callback set-scheme(int);
     callback set-icon-shape(int);
     callback set-icon-pack(int);
+    callback refresh-photos();
+    callback set-home-photo(string);
+    callback set-lock-photo(string);
+    callback clear-custom-wall(int);
 }
 
 export global Clock {
@@ -1325,6 +1348,7 @@ export global Pick {
     callback enter(string);
     callback up();
     callback toggle(string);
+    callback toggle-hold(string);
     callback done();
     callback cancel();
 }

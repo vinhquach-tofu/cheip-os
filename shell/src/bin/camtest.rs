@@ -17,7 +17,7 @@ fn main() {
         let last: Arc<Mutex<Option<(u32, u32, Vec<u8>)>>> = Arc::new(Mutex::new(None));
         let (n2, l2) = (n.clone(), last.clone());
         let t = Instant::now();
-        match Preview::start(cam, cam.rotation, cam.front, None, move |w, h, d| {
+        match Preview::start(cam, cam.rotation, cam.front, 1, None, move |w, h, d| {
             n2.fetch_add(1, Ordering::Relaxed);
             *l2.lock().unwrap() = Some((w, h, d));
         }) {
@@ -55,8 +55,8 @@ fn main() {
         let path = out.join(format!("camtest-{}.mp4", if audio { "av" } else { "v" }));
         let n = Arc::new(AtomicU32::new(0));
         let n2 = n.clone();
-        let rec = Rec { path: &path, rot: cam.rotation, audio };
-        match Preview::start(cam, cam.rotation, false, Some(rec), move |_, _, _| {
+        let rec = Rec { path: &path, rot: cam.rotation, audio, res: 1, qual: 1, hw_enc: true };
+        match Preview::start(cam, cam.rotation, false, 1, Some(rec), move |_, _, _| {
             n2.fetch_add(1, Ordering::Relaxed);
         }) {
             Ok(p) => {

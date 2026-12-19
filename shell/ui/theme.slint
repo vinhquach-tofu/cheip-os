@@ -76,10 +76,12 @@ export global Theme {
     // Lite: software rendering on one core (Lumia). Big transitions become
     // instant and shadows flat, so every touch answers in one frame
     in property <bool> lite: false;
+    // Remove animations (Settings > Accessibility / Developer options): true 0ms everywhere
+    in-out property <bool> no-anim: false;
     // No blurred shadows: femtovg blurs them in extra passes every frame, too slow on the Adreno 305
     in-out property <bool> flat: false;
-    // Lite (phone, software drawing): shorter animations, never none
-    out property <duration> slow: self.lite ? 240ms : 300ms;
-    out property <duration> fast: self.lite ? 120ms : 160ms;
-    out property <duration> spatial: self.lite ? 260ms : 340ms;
+    // Lite (phone, software drawing): shorter animations; no-anim: instant 0ms
+    out property <duration> slow: self.no-anim ? 0ms : (self.lite ? 240ms : 300ms);
+    out property <duration> fast: self.no-anim ? 0ms : (self.lite ? 120ms : 160ms);
+    out property <duration> spatial: self.no-anim ? 0ms : (self.lite ? 260ms : 340ms);
 }

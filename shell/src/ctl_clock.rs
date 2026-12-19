@@ -235,6 +235,11 @@ pub fn push_alarms(ui: &AppWindow, alarms: &[Alarm]) {
         .unwrap_or_default()
         .into(),
     );
+    if let Some(st) = crate::controller::shared() {
+        if let Ok(s) = st.try_borrow() {
+            crate::controller::push_toggles(ui, &s);
+        }
+    }
 }
 
 thread_local! {
