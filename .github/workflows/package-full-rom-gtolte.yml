@@ -345,6 +345,13 @@ jobs:
 
           ---
 
+          ## Lưu ý phần cứng SM-T295 (2 lô màn hình & 2 lô camera sau)
+          Tùy đợt sản xuất, Samsung Galaxy Tab A 8.0 (2019) LTE (`SM-T295`) có 2 lô phần cứng khác nhau:
+          - **Màn hình LCD (`ILI9881C` vs `JD9367`):** Mặc định hỗ trợ `ILI9881C` (phổ biến nhất). File **ZIP TWRP tự động nhận diện tấm nền** để chọn đúng DTB; còn khi cài bằng **PC 1-Click**, script sẽ in tên panel (`lk2nd:panel`) — nếu máy là lô `JD9367`, chỉ cần chọn dòng **`Cheip OS (JD9367 Panel)`** ở menu boot `lk2nd` (hoặc copy `/boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb` đè lên `/boot/sdm429-samsung-gtolte.dtb`).
+          - **Camera sau (`HI-846` vs `GC8034`):** Mặc định dùng cảm biến **SK Hynix `HI-846`** (phổ biến nhất). Nếu máy bạn thuộc lô **GalaxyCore `GC8034`**, chỉ cần chép `/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb` đè lên `/boot/sdm429-samsung-gtolte.dtb` rồi khởi động lại.
+
+          ---
+
           ## Đang dùng Cheip OS sẵn?
           Không cần flash lại! Chỉ cần mở **Cài đặt → Hệ thống → Cập nhật (Updates)** để cập nhật 1 chạm qua Wi-Fi OTA!
 

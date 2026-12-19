@@ -13,8 +13,8 @@ Downloads: **[`gtolte-dev` GitHub Release](https://github.com/vinhquach-tofu/che
 
 ## Kernel & Hardware Highlights
 
-- Display panels: `sdm429-samsung-gtolte-ili9881c.dtb` (default) and `sdm429-samsung-gtolte-jd9367.dtb` (both included in `/boot/extlinux/extlinux.conf`).
-- Rear camera: SK Hynix `HI-846` + `DW9714` VCM autofocus (`sdm429-samsung-gtolte-ili9881c-gc8034.dtb` also built for `GC8034` units); Front camera: `GC2375H`.
+- **2 Display Panel Revisions (`ILI9881C` & `JD9367`)**: Samsung shipped SM-T295 units with either `ili9881c-ld` (most common, default DTB) or `jd9367-txd` (using the wrong DTB yields a black screen). Both DTBs are included in `/boot/dtbs/qcom/` and `extlinux.conf`; the TWRP ZIP auto-detects the panel from `/proc/cmdline`, and the PC 1-Click script checks `fastboot getvar lk2nd:panel`.
+- **2 Rear Camera Sensor Revisions (`HI-846` & `GC8034`)**: Most SM-T295 units use SK Hynix `HI-846` + `DW9714` VCM autofocus (enabled by default). Units with GalaxyCore `GC8034` can switch to `/boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb`. Front camera: `GC2375H`.
 - Bluetooth (`BT_BREDR`, `RFCOMM`, `HIDP`), Qualcomm Venus H.264 (`/dev/video7`), `pmi632-charger` 80%/85% charge protection, `qcom-smgr-prox` proximity sensor.
 - USB ConfigFS gadgets: USB NCM SSH (`172.16.42.1`), single-drive MTP File Transfer, USB HID Keyboard/Mouse/Macro Deck (`CONFIG_USB_CONFIGFS_F_HID=y`), USB Wi-Fi Tethering, and `CONFIG_USB_CONFIGFS_F_UVC=m` ready.
 

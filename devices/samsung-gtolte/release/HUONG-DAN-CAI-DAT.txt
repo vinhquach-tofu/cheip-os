@@ -40,6 +40,26 @@ Nếu máy đã có TWRP Recovery:
    * Muốn quay lại TWRP bất cứ lúc nào: giữ Nguồn + Tăng âm lượng (Power + Vol+).
 
 ------------------------------------------------------------------------
+LƯU Ý PHẦN CỨNG SM-T295 (2 LÔ MÀN HÌNH & 2 LÔ CAMERA SAU)
+------------------------------------------------------------------------
+Samsung SM-T295 tùy đợt sản xuất có 2 lô linh kiện khác nhau:
+
+1. Tấm nền màn hình LCD (800x1280 60 Hz):
+   • ILI9881C (ili9881c-ld): phổ biến nhất — là mặc định của ROM.
+   • JD9367 (jd9367-txd): lô khác — nếu dùng nhầm DTB ILI9881C sẽ bị đen màn.
+   -> Cách xử lý cực dễ:
+      - Nếu cài bằng ZIP TWRP: ROM TỰ ĐỘNG nhận tấm nền và đổi DTB giúp bạn!
+      - Nếu cài bằng PC 1-Click: script sẽ hiện tên panel qua `lk2nd:panel`.
+        Nếu thấy `jd9367`, khi máy khởi động ở menu `lk2nd`, dùng nút âm lượng
+        chọn dòng "Cheip OS (JD9367 Panel)" (hoặc đổi cố định bằng lệnh SSH:
+        `doas cp /boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb /boot/sdm429-samsung-gtolte.dtb`).
+
+2. Cảm biến Camera sau (8 MP):
+   • SK Hynix HI-846: phổ biến nhất — đã bật mặc định.
+   • GalaxyCore GC8034: một số ít máy — nếu camera sau không mở được, đổi DTB:
+     `doas cp /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb /boot/sdm429-samsung-gtolte.dtb && doas reboot`
+
+------------------------------------------------------------------------
 THÔNG TIN ĐĂNG NHẬP & MẸO DÙNG NHANH
 ------------------------------------------------------------------------
 • Mã PIN mở khóa & Mật khẩu SSH/doas mặc định: 147147

@@ -27,6 +27,8 @@ fi
 
 echo "[*] Checking panel variant (lk2nd:panel)..."
 fastboot getvar lk2nd:panel 2>&1 || true
+echo "    (If panel is 'jd9367': select 'Cheip OS (JD9367 Panel)' in lk2nd boot menu!)"
+echo "    (If panel is 'ili9881c': boots automatically by default.)"
 
 echo ""
 echo "WARNING: Flashing overwrites 'cache' and 'userdata' partitions completely!"

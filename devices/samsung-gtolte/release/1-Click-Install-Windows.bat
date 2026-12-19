@@ -56,6 +56,8 @@ if errorlevel 1 (
 
 echo [*] Thiet bi da ket noi! Dang kiem tra man hinh (lk2nd:panel)...
 "%FB%" getvar lk2nd:panel 2>&1
+echo     (Neu thay "jd9367": khi khoi dong o menu lk2nd hay chon "Cheip OS (JD9367 Panel)".)
+echo     (Neu thay "ili9881c": mac dinh tu boot luon, khong can chon gi!)
 echo.
 echo [CANH BAO / WARNING]
 echo   Qua trinh flash se XOA SACH du lieu trong phan vung cache va userdata!
