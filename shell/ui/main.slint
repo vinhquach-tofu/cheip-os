@@ -1275,6 +1275,43 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Screen Torch overlay (devices without rear LED flash, e.g. SM-T295)
+    if Shell.screen-torch && !Shell.screen-off: Rectangle {
+        background: Shell.screen-torch-mode == 1 ? #ffe2b0 : (Shell.screen-torch-mode == 2 ? #d8d8d8 : #ffffff);
+        TouchArea { clicked => { Shell.close-screen-torch(); } }
+        Rectangle {
+            x: (root.width - 284px) / 2;
+            y: root.height - root.bottom-h - 76px;
+            width: 284px; height: 48px; border-radius: 24px;
+            background: #14181cd8; border-width: 1px; border-color: #ffffff30;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; spacing: 6px; alignment: center;
+                for m[i] in [@tr("White"), @tr("Warm"), @tr("Soft")]: Rectangle {
+                    width: 62px; height: 34px; border-radius: 17px; y: 7px;
+                    background: Shell.screen-torch-mode == i ? Theme.primary : #ffffff18;
+                    Text {
+                        text: m;
+                        color: Shell.screen-torch-mode == i ? Theme.on-primary : #ffffff;
+                        font-family: Theme.body; font-size: 12px; font-weight: 600;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { Shell.screen-torch-mode = i; } }
+                }
+                Rectangle {
+                    width: 58px; height: 34px; border-radius: 17px; y: 7px;
+                    background: #e53935;
+                    Text {
+                        text: @tr("Off");
+                        color: #ffffff;
+                        font-family: Theme.body; font-size: 12px; font-weight: 700;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { Shell.close-screen-torch(); } }
+                }
+            }
+        }
+    }
+
     // Screen off: everything black, swallows touches until the power key or double-tap wakes it
     if Shell.screen-off: Rectangle {
         background: black;

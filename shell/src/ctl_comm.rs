@@ -505,6 +505,38 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         if s.call.is_some() || number.trim().is_empty() {
             return;
         }
+        // Carrier USSD codes (*101#, *102#, etc.): run via ModemManager USSD instead of dialing voice
+        if modem::is_ussd(&number) {
+            let code = number.trim().to_string();
+            ui.global::<Phone>().set_dial("".into());
+            if !s.live || !s.modem_ok {
+                drop(s);
+                crate::controller::toast(&ui, "Modem not ready for USSD");
+                return;
+            }
+            drop(s);
+            crate::controller::toast(&ui, &format!("Sending USSD {code}…"));
+            std::thread::spawn(move || {
+                let res = modem::ussd(&code);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+                    match res {
+                        Ok(reply) => {
+                            let short: String = reply.chars().take(120).collect();
+                            crate::controller::toast(&ui, &short);
+                            if let Ok(mut s) = st.try_borrow_mut() {
+                                crate::controller::post(&ui, &mut s, "phone", &format!("USSD {code}"), &reply, crate::feedback::Sound::Notification);
+                            }
+                        }
+                        Err(err) => {
+                            let short: String = err.chars().take(90).collect();
+                            crate::controller::toast(&ui, &short);
+                        }
+                    }
+                });
+            });
+            return;
+        }
         s.call = Some(CallState { number: number.to_string(), started_at: now_ts(), ..Default::default() });
         if s.live && s.modem_ok {
             let path = modem::dial(&number).unwrap_or_default();

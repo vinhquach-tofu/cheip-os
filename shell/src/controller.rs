@@ -976,6 +976,11 @@ pub fn on_key(k: crate::keys::Key) {
                 exit_standby(&ui);
                 return;
             }
+            if !s.screen_off && ui.global::<Shell>().get_screen_torch() {
+                drop(s);
+                set_screen_torch(&ui, false);
+                return;
+            }
             s.screen_off = !s.screen_off;
             crate::keys::SCREEN_IS_OFF.store(s.screen_off, std::sync::atomic::Ordering::SeqCst);
             if s.screen_off {
@@ -1311,10 +1316,13 @@ static WEATHER_CITY: std::sync::Mutex<String> = std::sync::Mutex::new(String::ne
 /// Voltage-based level jumps with the load (screen on/off, CPU): average it and
 /// never let it move against the charger state, so lock screen and home agree
 fn smooth_battery(raw: Option<(i32, bool)>) -> Option<(i32, bool)> {
-    // The level is estimated from the battery voltage, which jumps up while
-    // current flows in and sags under load. A real 2220 mAh battery cannot gain
-    // more than ~1% per minute at 1 A, so the shown level moves at most that fast,
-    // and plugging or unplugging the cable never makes it jump.
+    // Hardware fuel gauges (e.g. pmi632 qcom_smbx on SM-T295) already integrate
+    // coulomb count and OCV cleanly in the kernel. Do not rate-limit them with
+    // CLOCK_MONOTONIC (which pauses in s2idle and froze charging % at 69% once Full).
+    if sys::has_hw_fuel_gauge() {
+        return raw;
+    }
+    // Voltage-only fallback (Lumia 735 without BMS driver): average load jumps.
     static LAST: std::sync::Mutex<Option<(f32, web_time::Instant)>> = std::sync::Mutex::new(None);
     let (pct, ch) = raw?;
     if pct < 0 {
@@ -3038,8 +3046,12 @@ const TIMEOUTS: [u64; 6] = [15, 30, 60, 120, 300, 0];
 fn screen_timeout_tick(ui: &AppWindow) {
     let Some(st) = shared() else { return };
     let sysg = ui.global::<Sys>();
-    // Caffeine or active Screen Recording or StandBy keeps screen awake
-    if sysg.get_caffeine() || sysg.get_recording() || ui.global::<Shell>().get_standby_active() {
+    // Caffeine, Screen Recording, StandBy, or Screen Torch keeps screen awake
+    if sysg.get_caffeine()
+        || sysg.get_recording()
+        || ui.global::<Shell>().get_standby_active()
+        || ui.global::<Shell>().get_screen_torch()
+    {
         return;
     }
     let idx = sysg.get_screen_timeout().clamp(0, 5) as usize;
@@ -3063,8 +3075,8 @@ fn screen_timeout_tick(ui: &AppWindow) {
     if crate::ctl_detox::keep_awake(ui, timed_out) {
         return;
     }
-    // StandBy Desk Clock / Photo Frame: auto-launch when charging in landscape
-    if timed_out && sysg.get_standby_desk() {
+    // StandBy Desk Clock / Photo Frame: auto-launch when charging in landscape (never over an open app)
+    if timed_out && sysg.get_standby_desk() && !ui.global::<Shell>().get_app_open() {
         let plugged = sysg.get_charging() || crate::system::charger_online().unwrap_or(false);
         let sz = ui.window().size();
         let land = ui.global::<Shell>().get_landscape() || sz.width > sz.height || crate::ctl_rotate::sensed_landscape();
@@ -3558,6 +3570,12 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             }
             return;
         }
+        if id.as_str() == "torcia" && !sys::has_hw_torch() {
+            let on = !ui.global::<Shell>().get_screen_torch();
+            drop(s);
+            set_screen_torch(&ui, on);
+            return;
+        }
         if let Some(t) = s.toggles.iter_mut().find(|t| t.id == id.as_str()) {
             t.on = !t.on;
             if live {
@@ -3822,6 +3840,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         crate::ctl_wl::hide(&ui);
         push_recents(&ui, &s);
     }));
+    shell.on_close_screen_torch({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                set_screen_torch(&ui, false);
+            }
+        }
+    });
     shell.on_rotate_screen({
         let weak = ui.as_weak();
         move || {
@@ -5336,6 +5362,55 @@ pub fn update_bedtime(ui: &AppWindow) {
         update_night(ui);
     } else if want && sysg.get_night_alpha() < 0.08 {
         sysg.set_night_alpha(0.09);
+    }
+}
+
+/// Screen Torch fallback for devices without rear camera flash LED (e.g. SM-T295).
+/// Raises display brightness to 100%, shows pure-white/warm overlay, and restores
+/// the exact previous brightness when turned off.
+fn set_screen_torch(ui: &AppWindow, on: bool) {
+    thread_local! {
+        static SAVED_BL: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+    }
+    let sh = ui.global::<Shell>();
+    let sysg = ui.global::<Sys>();
+    let marker = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
+        .join("cheip-torch-on");
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if on {
+        if !sh.get_screen_torch() {
+            SAVED_BL.with(|c| c.set(Some(sysg.get_brightness())));
+        }
+        sh.set_controls_open(false);
+        sh.set_screen_torch(true);
+        sysg.set_brightness(1.0);
+        if live {
+            sys::set_brightness(1.0);
+            let _ = std::fs::write(&marker, b"1");
+        }
+        crate::keys::touch_activity();
+    } else {
+        sh.set_screen_torch(false);
+        if live {
+            let _ = std::fs::remove_file(&marker);
+        }
+        if let Some(prev) = SAVED_BL.with(|c| c.take()) {
+            sysg.set_brightness(prev);
+            if live {
+                sys::set_brightness(prev);
+            }
+        }
+    }
+    if let Some(st) = shared() {
+        if let Ok(mut s) = st.try_borrow_mut() {
+            if let Some(t) = s.toggles.iter_mut().find(|t| t.id == "torcia") {
+                t.on = on;
+            }
+            push_toggles(ui, &s);
+        }
     }
 }
 

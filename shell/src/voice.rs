@@ -1,18 +1,18 @@
-//! Call audio. The modem hands the call to the ADSP (CS voice); q6voice
-//! routes it to the codec on SLIMBUS_0 and takes the mic back from it. The
-//! voice front end only runs while its PCM is open, so cheip-voice holds the
-//! playback and capture streams open for the length of the call.
+//! Call audio. The modem hands the call to the ADSP (CS-Voice on MSM8226/Lumia
+//! or VoiceMMode1 on SDM429/SM-T295); q6voice routes it to the codec
+//! (SLIMBUS_0 on Lumia, PRI_MI2S_RX / TERT_MI2S_TX + AW87319 on SM-T295).
+//! The voice front end only runs while its PCM is open, so cheip-voice holds
+//! the playback and capture streams open for the length of the call.
 
 use std::process::{Child, Command};
 use std::sync::Mutex;
 
 static HOLDER: Mutex<Option<Child>> = Mutex::new(None);
 
-const COMMON: &[(&str, &str)] = &[
-    // DSP: voice to the codec port, codec port to voice
+// --- Legacy Lumia (MSM8226 / SLIMBUS_0 / CS-Voice) ---
+const COMMON_CS: &[(&str, &str)] = &[
     ("SLIMBUS_0_RX Voice Mixer CS-Voice", "1"),
     ("CS-Voice Capture Mixer SLIMBUS_0_TX", "1"),
-    // Codec: the SLIMbus channels of AIF1, both ways
     ("SLIM RX1 MUX", "AIF1_PB"),
     ("SLIM RX2 MUX", "AIF1_PB"),
     ("AIF1_CAP Mixer SLIM TX1", "1"),
@@ -26,18 +26,18 @@ const COMMON: &[(&str, &str)] = &[
     ("ADC1 Volume", "6"),
 ];
 
-const MIC_ON: &[(&str, &str)] = &[("DEC1 MUX", "ADC1"), ("DEC2 MUX", "ADC1")];
-const MIC_OFF: &[(&str, &str)] = &[("DEC1 MUX", "ZERO"), ("DEC2 MUX", "ZERO")];
+const MIC_ON_CS: &[(&str, &str)] = &[("DEC1 MUX", "ADC1"), ("DEC2 MUX", "ADC1")];
+const MIC_OFF_CS: &[(&str, &str)] = &[("DEC1 MUX", "ZERO"), ("DEC2 MUX", "ZERO")];
 
-const EARPIECE_ON: &[(&str, &str)] = &[
+const EARPIECE_ON_CS: &[(&str, &str)] = &[
     ("RX1 MIX1 INP1", "RX1"),
     ("RX1 MIX1 INP2", "RX2"),
     ("CLASS_H_DSM MUX", "RX_HPHL"),
     ("DAC1 Switch", "1"),
 ];
-const EARPIECE_OFF: &[(&str, &str)] = &[("DAC1 Switch", "0"), ("RX1 MIX1 INP1", "ZERO"), ("RX1 MIX1 INP2", "ZERO")];
+const EARPIECE_OFF_CS: &[(&str, &str)] = &[("DAC1 Switch", "0"), ("RX1 MIX1 INP1", "ZERO"), ("RX1 MIX1 INP2", "ZERO")];
 
-const SPEAKER_ON: &[(&str, &str)] = &[
+const SPEAKER_ON_CS: &[(&str, &str)] = &[
     ("RX3 MIX1 INP1", "RX1"),
     ("RX3 MIX1 INP2", "RX2"),
     ("RX3 Digital Volume", "78"),
@@ -45,19 +45,70 @@ const SPEAKER_ON: &[(&str, &str)] = &[
     ("SPK DRV Volume", "7"),
     ("SPK DAC Switch", "1"),
 ];
-const SPEAKER_OFF: &[(&str, &str)] = &[("SPK DAC Switch", "0"), ("RX3 MIX1 INP1", "ZERO"), ("RX3 MIX1 INP2", "ZERO")];
+const SPEAKER_OFF_CS: &[(&str, &str)] = &[("SPK DAC Switch", "0"), ("RX3 MIX1 INP1", "ZERO"), ("RX3 MIX1 INP2", "ZERO")];
 
-const STOP: &[(&str, &str)] = &[
+const STOP_CS: &[(&str, &str)] = &[
     ("SLIMBUS_0_RX Voice Mixer CS-Voice", "0"),
     ("CS-Voice Capture Mixer SLIMBUS_0_TX", "0"),
 ];
 
-/// Card and device of the CS-Voice front end, from /proc/asound/pcm
-/// ("00-04: CS-Voice (*) :  : playback 1 : capture 1")
-pub fn voice_pcm(list: &str) -> Option<(u32, u32)> {
-    let line = list.lines().find(|l| l.contains("CS-Voice"))?;
+// --- SM-T295 / SDM429 (QDSP6 PRI_MI2S_RX + TERT_MI2S_TX + AW87319 / VoiceMMode1) ---
+const COMMON_MM1: &[(&str, &str)] = &[
+    ("PRI_MI2S_RX Voice Mixer VoiceMMode1", "1"),
+    ("VoiceMMode1 Capture Mixer TERT_MI2S_TX", "1"),
+    ("RX1 MIX1 INP1", "RX1"),
+    ("RX2 MIX1 INP1", "RX2"),
+    ("RDAC2 MUX", "RX2"),
+    ("HPHL", "Switch"),
+    ("HPHR", "Switch"),
+    ("RX1 Digital Volume", "84"),
+    ("RX2 Digital Volume", "84"),
+    ("DEC1 Volume", "84"),
+    ("ADC1 Volume", "6"),
+];
+
+const MIC_ON_MM1: &[(&str, &str)] = &[("DEC1 MUX", "ADC1")];
+const MIC_OFF_MM1: &[(&str, &str)] = &[("DEC1 MUX", "ZERO")];
+
+const SPEAKER_ON_MM1: &[(&str, &str)] = &[
+    ("Speaker Amp Left Mode", "Speaker"),
+    ("Speaker Amp Right Mode", "Speaker"),
+    ("Headphones Switch", "off"),
+    ("Speaker Switch", "on"),
+];
+
+const RECEIVER_ON_MM1: &[(&str, &str)] = &[
+    ("Speaker Amp Left Mode", "Receiver"),
+    ("Speaker Amp Right Mode", "Receiver"),
+    ("Headphones Switch", "off"),
+    ("Speaker Switch", "on"),
+];
+
+const STOP_MM1: &[(&str, &str)] = &[
+    ("PRI_MI2S_RX Voice Mixer VoiceMMode1", "0"),
+    ("VoiceMMode1 Capture Mixer TERT_MI2S_TX", "0"),
+    ("Speaker Amp Left Mode", "Speaker"),
+    ("Speaker Amp Right Mode", "Speaker"),
+    ("Speaker Switch", "on"),
+    ("DEC1 MUX", "ADC1"),
+];
+
+/// Card, device, and whether it uses VoiceMMode1 (true) vs CS-Voice (false).
+fn voice_pcm_kind(list: &str) -> Option<(u32, u32, bool)> {
+    let line = list.lines().find(|l| {
+        let low = l.to_lowercase();
+        low.contains("voicemmode1") || low.contains("cs-voice")
+    })?;
+    let is_mm1 = line.to_lowercase().contains("voicemmode1");
     let (c, d) = line.split(':').next()?.trim().split_once('-')?;
-    Some((c.parse().ok()?, d.parse().ok()?))
+    Some((c.parse().ok()?, d.parse().ok()?, is_mm1))
+}
+
+/// Card and device of the voice front end, from /proc/asound/pcm
+/// ("00-04: CS-Voice (*) :  : playback 1 : capture 1" or "00-03: VoiceMMode1 ...")
+pub fn voice_pcm(list: &str) -> Option<(u32, u32)> {
+    let (c, d, _) = voice_pcm_kind(list)?;
+    Some((c, d))
 }
 
 fn cset(card: u32, list: &[(&str, &str)]) {
@@ -80,13 +131,13 @@ fn cset(card: u32, list: &[(&str, &str)]) {
     }
 }
 
-fn pcm() -> Option<(u32, u32)> {
-    voice_pcm(&std::fs::read_to_string("/proc/asound/pcm").ok()?)
+fn pcm() -> Option<(u32, u32, bool)> {
+    voice_pcm_kind(&std::fs::read_to_string("/proc/asound/pcm").ok()?)
 }
 
-/// Call audio on, through the earpiece or the loudspeaker. Safe to call again.
+/// Call audio on, through the earpiece/receiver or loudspeaker. Safe to call again.
 pub fn start(speaker: bool) {
-    let Some((card, dev)) = pcm() else { return };
+    let Some((card, dev, is_mm1)) = pcm() else { return };
     let mut h = HOLDER.lock().unwrap();
     if let Some(c) = h.as_mut() {
         if matches!(c.try_wait(), Ok(None)) {
@@ -95,28 +146,44 @@ pub fn start(speaker: bool) {
             return;
         }
     }
-    cset(card, COMMON);
-    cset(card, MIC_ON);
-    cset(card, if speaker { EARPIECE_OFF } else { SPEAKER_OFF });
-    cset(card, if speaker { SPEAKER_ON } else { EARPIECE_ON });
+    if is_mm1 {
+        cset(card, COMMON_MM1);
+        cset(card, MIC_ON_MM1);
+        cset(card, if speaker { SPEAKER_ON_MM1 } else { RECEIVER_ON_MM1 });
+    } else {
+        cset(card, COMMON_CS);
+        cset(card, MIC_ON_CS);
+        cset(card, if speaker { EARPIECE_OFF_CS } else { SPEAKER_OFF_CS });
+        cset(card, if speaker { SPEAKER_ON_CS } else { EARPIECE_ON_CS });
+    }
     *h = Command::new("/usr/libexec/cheip-voice").arg(format!("hw:{card},{dev}")).spawn().ok();
 }
 
-/// Earpiece or loudspeaker during the call
+/// Earpiece/receiver or loudspeaker during the call
 pub fn route(speaker: bool) {
-    let Some((card, _)) = pcm() else { return };
-    if speaker {
-        cset(card, EARPIECE_OFF);
-        cset(card, SPEAKER_ON);
+    let Some((card, _, is_mm1)) = pcm() else { return };
+    if is_mm1 {
+        // Ignore post-hangup set_speaker(false) after stop() already restored HiFi Speaker mode
+        if HOLDER.lock().unwrap().is_none() {
+            return;
+        }
+        cset(card, if speaker { SPEAKER_ON_MM1 } else { RECEIVER_ON_MM1 });
+    } else if speaker {
+        cset(card, EARPIECE_OFF_CS);
+        cset(card, SPEAKER_ON_CS);
     } else {
-        cset(card, SPEAKER_OFF);
-        cset(card, EARPIECE_ON);
+        cset(card, SPEAKER_OFF_CS);
+        cset(card, EARPIECE_ON_CS);
     }
 }
 
 pub fn mute(on: bool) {
-    let Some((card, _)) = pcm() else { return };
-    cset(card, if on { MIC_OFF } else { MIC_ON });
+    let Some((card, _, is_mm1)) = pcm() else { return };
+    if is_mm1 {
+        cset(card, if on { MIC_OFF_MM1 } else { MIC_ON_MM1 });
+    } else {
+        cset(card, if on { MIC_OFF_CS } else { MIC_ON_CS });
+    }
 }
 
 pub fn stop() {
@@ -124,11 +191,15 @@ pub fn stop() {
         let _ = c.kill();
         let _ = c.wait();
     }
-    let Some((card, _)) = pcm() else { return };
-    cset(card, STOP);
-    cset(card, EARPIECE_OFF);
-    cset(card, SPEAKER_OFF);
-    cset(card, MIC_OFF);
+    let Some((card, _, is_mm1)) = pcm() else { return };
+    if is_mm1 {
+        cset(card, STOP_MM1);
+    } else {
+        cset(card, STOP_CS);
+        cset(card, EARPIECE_OFF_CS);
+        cset(card, SPEAKER_OFF_CS);
+        cset(card, MIC_OFF_CS);
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +210,10 @@ mod tests {
     fn finds_voice_pcm() {
         let l = "00-00: MultiMedia1 (*) :  : playback 1\n00-01: MultiMedia2 (*) :  : capture 1\n00-04: CS-Voice (*) :  : playback 1 : capture 1\n";
         assert_eq!(voice_pcm(l), Some((0, 4)));
+        assert_eq!(voice_pcm_kind(l), Some((0, 4, false)));
+        let mm1 = "00-00: MultiMedia1 (*) :  : playback 1\n00-03: VOICEMMODE1 (*) :  : playback 1 : capture 1\n";
+        assert_eq!(voice_pcm(mm1), Some((0, 3)));
+        assert_eq!(voice_pcm_kind(mm1), Some((0, 3, true)));
         assert_eq!(voice_pcm("00-00: MultiMedia1 (*) :  : playback 1\n"), None);
     }
 }

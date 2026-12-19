@@ -23,6 +23,9 @@ pub fn available() -> bool {
 }
 /// Screen off and nothing happening for this long before sleeping
 const QUIET_SECS: u64 = 30;
+/// When Double-Tap to Wake is enabled, keep the touch controller responsive
+/// for 5 minutes before entering deep s2idle (hardware touch has no wakeup IRQ)
+const QUIET_SECS_DT2W: u64 = 300;
 /// Awake again this long before something is due
 const MARGIN_SECS: i64 = 30;
 /// Not worth sleeping for less
@@ -51,6 +54,7 @@ fn busy(ui: &AppWindow, st: &Shared) -> bool {
         || ui.global::<Sys>().get_caffeine()
         || ui.global::<Sys>().get_recording()
         || ui.global::<Shell>().get_standby_active()
+        || ui.global::<Shell>().get_screen_torch()
         || crate::controller::kept_android()
         // guiding with the screen off still needs the GPS and the voice;
         // music, radio and Novagram calls play with the screen off too
@@ -92,7 +96,8 @@ pub fn timer(ui: &AppWindow, st: &Shared) -> slint::Timer {
         let since = quiet.get().unwrap_or(now);
         quiet.set(Some(since));
         let last = crate::keys::LAST_ACTIVITY.load(Ordering::Relaxed);
-        if now.saturating_sub(since.max(last)) < QUIET_SECS {
+        let wait_secs = if ui.global::<Sys>().get_double_tap_wake() { QUIET_SECS_DT2W } else { QUIET_SECS };
+        if now.saturating_sub(since.max(last)) < wait_secs {
             return;
         }
         let secs = match due_in(&st) {

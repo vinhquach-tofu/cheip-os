@@ -24,11 +24,26 @@ no() {
 	exit 3
 }
 
+pwr_irqs() {
+	awk '/pm8941_pwrkey/ { s=0; for(i=2;i<=NF;i++) if($i ~ /^[0-9]+$/) s+=$i; print s; exit }' /proc/interrupts 2>/dev/null || echo 0
+}
+
+force_bl_off() {
+	for f in /sys/class/backlight/*/bl_power; do
+		[ -w "$f" ] && echo 4 > "$f" 2>/dev/null || true
+	done
+}
+
 [ ! -e /var/lib/cheip/no-sleep ] || no "switched off (/var/lib/cheip/no-sleep)"
 
 # Screen on again since the shell asked
 for f in /sys/class/backlight/*/bl_power; do
 	[ ! -e "$f" ] || [ "$(cat "$f" 2>/dev/null)" != 0 ] || no "the screen is on"
+done
+
+# Screen torch active
+for f in /run/cheip-torch-on /run/user/*/cheip-torch-on; do
+	[ ! -e "$f" ] || no "the screen torch is on"
 done
 
 # On a cable (charger or PC USB SSH): stay awake unless explicitly overridden
@@ -71,14 +86,43 @@ fi
 if [ -n "$count" ]; then
 	echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm" 2>/dev/null || true; no "a wake-up event just came"; }
 fi
-rm -f /run/cheip-sleep-why
+rm -f /run/cheip-sleep-why /run/cheip-wake-now
 before=$(cat "$RTC/since_epoch" 2>/dev/null || echo 0)
+pwr_before=$(pwr_irqs)
 note "sleeping (at most ${secs} s)"
 sync
 echo freeze > /sys/power/state
 status=$?
+pwr_after=$(pwr_irqs)
 after=$(cat "$RTC/since_epoch" 2>/dev/null || echo "$before")
 slept=$((after - before))
 echo 0 > "$RTC/wakealarm" 2>/dev/null || true
-note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/pmi632-battery/capacity 2>/dev/null || echo ?)%"
+
+# msm DRM panel resume turns backlight bl_power back to 0 even when cheip-shell
+# still has the screen locked/off, causing a blank glowing black screen and
+# blocking subsequent s2idle cycles. Suppress backlight immediately on any
+# non-power-key wakeup (RTC alarm, modem, charger, etc.).
+if [ -e /run/cheip-screen-off ]; then
+	if [ "$pwr_after" = "$pwr_before" ]; then
+		force_bl_off
+		(sleep 0.18; [ -e /run/cheip-screen-off ] && force_bl_off) >/dev/null 2>&1 &
+		note "awake after ${slept} s (non-pwrkey wake, backlight suppressed), battery $(cat /sys/class/power_supply/pmi632-battery/capacity 2>/dev/null || echo ?)%"
+	else
+		# Power button woke the SoC from s2idle: if cheip-shell missed the
+		# wakeup key event while frozen, signal it via /run/cheip-wake-now
+		# so the first Power press always turns the display on reliably.
+		(
+			sleep 0.30
+			if [ -e /run/cheip-screen-off ]; then
+				echo 1 > /run/cheip-wake-now
+				chmod 644 /run/cheip-wake-now 2>/dev/null || true
+				sleep 3
+				rm -f /run/cheip-wake-now
+			fi
+		) >/dev/null 2>&1 &
+		note "awake after ${slept} s (pwrkey wake ${pwr_before}->${pwr_after}), battery $(cat /sys/class/power_supply/pmi632-battery/capacity 2>/dev/null || echo ?)%"
+	fi
+else
+	note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/pmi632-battery/capacity 2>/dev/null || echo ?)%"
+fi
 exit $status

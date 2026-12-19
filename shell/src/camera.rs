@@ -409,11 +409,11 @@ mod real {
     }
 
     fn preview_caps() -> gst::Caps {
-        // Prefer standard 4:3 resolutions first so sensors like GC2375H don't get cropped to 16:9
-        "video/x-raw,format=RGBA,width=1280,height=960;\
-         video/x-raw,format=RGBA,width=1024,height=768;\
-         video/x-raw,format=RGBA,width=960,height=720;\
+        // Prefer crisp 4:3 resolutions where CPU SoftISP + natural CCM runs at ~25-30 fps
+        "video/x-raw,format=RGBA,width=960,height=720;\
          video/x-raw,format=RGBA,width=800,height=600;\
+         video/x-raw,format=RGBA,width=1024,height=768;\
+         video/x-raw,format=RGBA,width=1280,height=960;\
          video/x-raw,format=RGBA,width=[320,1640],height=[240,1240];\
          video/x-raw,format=RGBA"
             .parse()

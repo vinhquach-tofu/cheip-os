@@ -1,8 +1,12 @@
 #!/bin/sh
 rc-update del cheip-firmware default >/dev/null 2>&1 || true
 rm -f /etc/runlevels/default/cheip-firmware
+mkdir -p /etc/conf.d
+if [ ! -f /etc/conf.d/rmtfs ] || ! grep -q 'rmtfs_avoid_writing' /etc/conf.d/rmtfs; then
+	printf 'rmtfs_avoid_writing="true"\n' >> /etc/conf.d/rmtfs
+fi
 mkdir -p /etc/runlevels/default
-for svc in gtolte-firmware dbus wpa_supplicant networkmanager bluetooth bluealsa iio-sensor-proxy cheip-usb cheip-shell; do
+for svc in gtolte-firmware rmtfs dbus modemmanager wpa_supplicant networkmanager bluetooth bluealsa iio-sensor-proxy cheip-usb cheip-shell; do
 	rc-update add "$svc" default >/dev/null 2>&1 || true
 	if [ -x "/etc/init.d/$svc" ] && [ ! -e "/etc/runlevels/default/$svc" ]; then
 		ln -sf "/etc/init.d/$svc" "/etc/runlevels/default/$svc"

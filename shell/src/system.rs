@@ -17,13 +17,28 @@ fn class_dirs(class: &str) -> Vec<PathBuf> {
     v
 }
 
+/// True when the kernel exposes a real hardware fuel gauge (`capacity` sysfs)
+/// such as pmi632-battery on SM-T295 (no voltage-curve rate-limiting needed).
+pub fn has_hw_fuel_gauge() -> bool {
+    class_dirs("power_supply").into_iter().any(|d| {
+        read_trim(d.join("type")).as_deref() == Some("Battery")
+            && read_trim(d.join("capacity")).and_then(|c| c.parse::<i32>().ok()).is_some()
+    })
+}
+
 /// (percentuale, in carica)
 pub fn battery() -> Option<(i32, bool)> {
     for d in class_dirs("power_supply") {
         if read_trim(d.join("type")).as_deref() == Some("Battery") {
             // smbb-bif on the Lumia is a Battery without capacity: fall through
-            if let Some(cap) = read_trim(d.join("capacity")).and_then(|c| c.parse().ok()) {
-                let charging = read_trim(d.join("status")).as_deref() == Some("Charging");
+            if let Some(cap) = read_trim(d.join("capacity")).and_then(|c| c.parse::<i32>().ok()) {
+                let st = read_trim(d.join("status"));
+                let charging = match st.as_deref() {
+                    Some("Charging") => true,
+                    Some("Full") => charger_online().unwrap_or(true),
+                    _ => false,
+                };
+                let cap = if st.as_deref() == Some("Full") && cap >= 98 { 100 } else { cap.clamp(0, 100) };
                 return Some((cap, charging));
             }
         }
@@ -422,6 +437,29 @@ pub fn power_info() -> PowerInfo {
                 info.health = Some(((full / design) * 100.0).round().clamp(1.0, 100.0) as i32);
             }
         }
+        // Populate real fuel-gauge mAh and current on devices with kernel battery drivers (e.g. pmi632)
+        if let Some(full_uah) = num("charge_full").or_else(|| num("charge_full_design")).filter(|v| *v > 100_000.0) {
+            info.capacity_mah = full_uah / 1000.0;
+        }
+        if info.mah.is_none() {
+            if let Some(now_uah) = num("charge_now").filter(|v| *v >= 0.0) {
+                info.mah = Some(now_uah / 1000.0);
+            }
+        }
+        if info.ma.is_none() {
+            if let Some(ua) = num("current_now") {
+                let st = read_trim(d.join("status"));
+                let mag = (ua / 1000.0).abs();
+                // Convention: negative = charging, positive = draining
+                let signed = match st.as_deref() {
+                    Some("Charging") => -mag,
+                    Some("Discharging") => mag,
+                    Some("Full") => 0.0,
+                    _ => -ua / 1000.0,
+                };
+                info.ma = Some(signed);
+            }
+        }
         if let Some(c) = num("cycle_count").filter(|c| *c > 0.0) {
             info.cycles = Some(c);
             info.cycles_counted = false;
@@ -755,6 +793,10 @@ fn torch_dir() -> Option<PathBuf> {
         let n = d.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
         n.contains("torch") || n.contains("flash")
     })
+}
+
+pub fn has_hw_torch() -> bool {
+    torch_dir().is_some()
 }
 
 pub fn set_torch(on: bool) {

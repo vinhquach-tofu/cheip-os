@@ -871,6 +871,8 @@ export component HomeScreen inherits Rectangle {
     property <int> pages: root.n <= root.before ? root.wp + 1
         : root.wp + 1 + (root.n - root.before - root.first > 0 ? ceil((root.n - root.before - root.first) / root.per-page) : 0);
     property <int> page: 0;
+    changed pages => { if (root.page >= root.pages) { root.page = max(0, root.pages - 1); } }
+    changed land => { if (root.page >= root.pages) { root.page = max(0, root.pages - 1); } }
     // dragging an app to the side of the screen: -1 left, 1 right
     property <int> edge: 0;
     pure function page-of(s: int) -> int {
@@ -904,7 +906,8 @@ export component HomeScreen inherits Rectangle {
     // the pages follow the finger, then settle on a page
     property <length> pan-dx: 0px;
     property <bool> panning: false;
-    property <length> pan: -root.page * root.gw + root.pan-dx;
+    property <int> safe-page: max(0, min(root.page, root.pages - 1));
+    property <length> pan: -root.safe-page * root.gw + root.pan-dx;
     animate pan { duration: root.panning ? 0ms : 300ms; easing: Theme.decel; }
     // over the widgets: the finger in window coordinates (the widget moves with the pages)
     property <length> pan-ax0;

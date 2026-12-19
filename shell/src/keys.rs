@@ -63,6 +63,29 @@ pub fn touch_activity() {
 pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
     use crate::evdev_lite::{enumerate, EV_KEY, KEY_APPSELECT, KEY_BACK, KEY_HOME, KEY_MENU, KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP};
     touch_activity();
+    // Fallback wake watcher for cheip-sleep: if pm8941_pwrkey woke the kernel
+    // from s2idle while userspace was frozen and missed the evdev key event,
+    // cheip-sleep touches /run/cheip-wake-now so the first Power press always wakes.
+    {
+        let on_key = on_key.clone();
+        let _ = std::thread::Builder::new().name("wake-watch".into()).spawn(move || {
+            let flag = std::path::Path::new("/run/cheip-wake-now");
+            let mut fired = false;
+            loop {
+                let off = SCREEN_IS_OFF.load(std::sync::atomic::Ordering::SeqCst);
+                if off && flag.exists() {
+                    if !fired {
+                        fired = true;
+                        touch_activity();
+                        on_key(Key::Power);
+                    }
+                } else if !flag.exists() {
+                    fired = false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(if off { 120 } else { 800 }));
+            }
+        });
+    }
     for mut dev in enumerate() {
         if !(dev.has_key(KEY_VOLUMEUP) || dev.has_key(KEY_VOLUMEDOWN) || dev.has_key(KEY_POWER) || dev.has_key(KEY_HOME) || dev.has_key(KEY_BACK) || dev.has_key(KEY_MENU) || dev.has_key(KEY_APPSELECT)) {
             // Touchscreen and the rest: only note that the user is there
@@ -89,6 +112,13 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
                     if ev.value == 1 {
                         POWER_DOWN.store(true, SeqCst);
                         let id = (held.fetch_add(1, SeqCst) + 1) & 0x7fff_ffff;
+                        // Screen off: wake immediately on press-down so s2idle resume lag
+                        // (>600 ms on pm8941_pwrkey) can never misfire PowerLong or drop wake.
+                        if SCREEN_IS_OFF.load(SeqCst) {
+                            held.store(id | 0x8000_0000, SeqCst);
+                            on_key(Key::Power);
+                            continue;
+                        }
                         held.store(id, SeqCst);
                         if VOLDOWN_DOWN.load(SeqCst) {
                             held.store(id | 0x8000_0000, SeqCst);
@@ -99,14 +129,20 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
                         std::thread::spawn(move || {
                             std::thread::sleep(std::time::Duration::from_millis(600));
                             // Still the same press and not released: long press
-                            if held.compare_exchange(id, id | 0x8000_0000, SeqCst, SeqCst).is_ok() {
+                            if !SCREEN_IS_OFF.load(SeqCst)
+                                && held.compare_exchange(id, id | 0x8000_0000, SeqCst, SeqCst).is_ok()
+                            {
                                 on_key(Key::PowerLong);
                             }
                         });
                     } else if ev.value == 0 {
-                        POWER_DOWN.store(false, SeqCst);
+                        let was_down = POWER_DOWN.swap(false, SeqCst);
                         let v = held.load(SeqCst);
-                        if v & 0x8000_0000 == 0 {
+                        if !was_down && SCREEN_IS_OFF.load(SeqCst) {
+                            // Orphan release after key-down occurred while kernel was waking from s2idle
+                            held.store((v + 1) & 0x7fff_ffff, SeqCst);
+                            on_key(Key::Power);
+                        } else if v & 0x8000_0000 == 0 {
                             // Released before 600 ms: short press. Bump so the timer sees a new id
                             held.store((v + 1) & 0x7fff_ffff, SeqCst);
                             on_key(Key::Power);

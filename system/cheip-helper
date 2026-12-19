@@ -801,6 +801,9 @@ CONF
 				touch "$D/wanted"
 				if [ -f "$D/pid" ] && kill -0 "$(cat "$D/pid")" 2>/dev/null; then exit 0; fi
 				Q=$(ls /dev/wwan0qmi* 2>/dev/null | head -1)
+				if [ -z "$Q" ] && command -v qmicli >/dev/null 2>&1 && timeout 5 qmicli -p -d qrtr://0 --dms-get-ids >/dev/null 2>&1; then
+					Q="qrtr://0"
+				fi
 				[ -n "$Q" ] && command -v qmicli >/dev/null || { echo "no modem or qmicli" >&2; exit 1; }
 				(
 					if timeout 15 qmicli -p -d "$Q" --dms-get-operating-mode 2>/dev/null | grep -q "shutting-down\|offline"; then
@@ -1184,7 +1187,7 @@ PY
 		# Screen on: CPU never below 787 MHz, so a touch never waits for the
 		# clock to ramp up from 300 MHz (lag on 0.4.90). Screen off: 300 MHz
 		case "${2:-}" in
-			on) min=787200; was_off=0; [ -e /run/cheip-screen-off ] && was_off=1; rm -f /run/cheip-screen-off ;;
+			on) min=787200; was_off=0; [ -e /run/cheip-screen-off ] && was_off=1; rm -f /run/cheip-screen-off /run/cheip-wake-now ;;
 			off) min=300000; was_off=1; [ -e /run/cheip-screen-off ] || was_off=0; touch /run/cheip-screen-off ;;
 			*) echo "uso: ui on|off" >&2; exit 2 ;;
 		esac

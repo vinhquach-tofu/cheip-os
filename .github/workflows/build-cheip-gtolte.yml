@@ -97,7 +97,15 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq git openssl python3 kpartx xz-utils e2fsprogs android-sdk-libsparse-utils
-          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$HOME/pmbootstrap"
+            if git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"; then
+              break
+            fi
+            echo "pmbootstrap clone failed (attempt $attempt), retrying in 15s..."
+            sleep 15
+          done
+          test -f "$HOME/pmbootstrap/pmbootstrap.py"
           mkdir -p "$HOME/.local/bin"
           ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

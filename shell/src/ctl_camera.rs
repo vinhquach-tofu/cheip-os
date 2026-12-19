@@ -196,7 +196,7 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
         if flash {
             camera::set_torch(true);
         }
-        let got = Still::grab(&cam, 8);
+        let got = Still::grab(&cam, 14);
         if flash {
             camera::set_torch(false);
         }

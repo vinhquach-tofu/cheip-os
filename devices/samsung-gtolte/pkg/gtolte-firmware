@@ -163,10 +163,19 @@ if [ ! -f /etc/udev/rules.d/61-gtolte-accel.rules ]; then
 	udevadm trigger --subsystem-match=iio 2>/dev/null || true
 fi
 
-# Ensure neutral fast SoftISP tuning for hi846 rear & gc2375h front:
-# - Both sensors output a 10-bit black pedestal of 64 (= 4096 in 16-bit);
-#   missing blackLevel on gc2375h caused washed-out gray front camera images.
-# - Omit uncalibrated CCM so CPU SoftISP runs at full 30 fps without green cast.
+# Protect SM-T295 EFS/modemst partitions from writes while enabling Qualcomm LTE modem + Q6Voice
+mkdir -p /etc/conf.d
+if [ ! -f /etc/conf.d/rmtfs ] || ! grep -q 'rmtfs_avoid_writing' /etc/conf.d/rmtfs; then
+	printf 'rmtfs_avoid_writing="true"\n' >> /etc/conf.d/rmtfs
+fi
+for _m in qcom_bam_dmux rpmsg_wwan_ctrl q6voice; do
+	modprobe "$_m" 2>/dev/null || true
+done
+
+# Calibrated natural-color SoftISP tuning for hi846 rear & gc2375h front:
+# - Both sensors output a 10-bit black pedestal of 64 (= 4096 in 16-bit).
+# - Balanced natural CCM eliminates both raw gray washout and imx355 green cast
+#   while keeping CPU SoftISP viewfinder smooth (~25-30 fps at 960x720).
 if [ -d /usr/share/libcamera/ipa/softisp ]; then
 	for _s in hi846 gc2375h; do
 		cat > "/usr/share/libcamera/ipa/softisp/${_s}.yaml" <<-'EOF'
@@ -178,6 +187,12 @@ if [ -d /usr/share/libcamera/ipa/softisp ]; then
 		  - BlackLevel:
 		      blackLevel: 4096
 		  - Awb:
+		  - Ccm:
+		      ccms:
+		        - ct: 4500
+		          ccm: [ 1.38, -0.25, -0.13,
+		                -0.18,  1.22, -0.14,
+		                -0.06, -0.26,  1.34 ]
 		  - Adjust:
 		  - Agc:
 		...

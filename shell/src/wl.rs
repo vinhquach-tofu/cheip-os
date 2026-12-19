@@ -1158,7 +1158,13 @@ impl State {
                 }
             }
             ToWl::Size { w, h } => {
+                if w <= 0 || h <= 0 || self.size == (w, h) {
+                    return;
+                }
                 self.size = (w, h);
+                let mode = Mode { size: (w * SCALE, h * SCALE).into(), refresh: 60_000 };
+                self.output.change_current_state(Some(mode), Some(Transform::Normal), Some(Scale::Integer(SCALE)), Some((0, 0).into()));
+                self.output.set_preferred(mode);
                 for win in &self.wins {
                     win.top.with_pending_state(|s| s.size = Some((w, h).into()));
                     win.top.send_pending_configure();

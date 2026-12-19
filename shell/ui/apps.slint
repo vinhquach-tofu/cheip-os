@@ -722,9 +722,20 @@ export component WlView inherits Rectangle {
     // the app area in points, told to the compositor so the app fits it
     property <length> aw: root.width;
     property <length> ah: root.height - root.top - root.bottom;
-    changed aw => { Shell.wl-size(self.aw, self.ah); }
-    changed ah => { Shell.wl-size(self.aw, self.ah); }
-    init => { Shell.wl-size(self.aw, self.ah); }
+    property <bool> size-dirty: false;
+    changed aw => { if (self.aw > 0px && self.ah > 0px) { root.size-dirty = true; } }
+    changed ah => { if (self.aw > 0px && self.ah > 0px) { root.size-dirty = true; } }
+    Timer {
+        interval: 20ms;
+        running: root.size-dirty;
+        triggered => {
+            root.size-dirty = false;
+            if (root.aw > 0px && root.ah > 0px) {
+                Shell.wl-size(root.aw, root.ah);
+            }
+        }
+    }
+    init => { if (self.aw > 0px && self.ah > 0px) { Shell.wl-size(self.aw, self.ah); } }
     if Shell.wl-has-frame && !Shell.wl-scene: Image {
         y: root.top; width: root.aw; height: root.ah;
         source: Shell.wl-frame;

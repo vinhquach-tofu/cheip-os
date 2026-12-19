@@ -277,6 +277,40 @@ pub fn hangup(path: &str) -> bool {
     mmcli(&["-o", path, "--hangup"]).is_some()
 }
 
+/// True when `number` is a carrier USSD code such as `*101#` or `*102#`
+pub fn is_ussd(number: &str) -> bool {
+    let clean: String = number.chars().filter(|c| !c.is_whitespace()).collect();
+    clean.len() >= 3
+        && (clean.starts_with('*') || clean.starts_with('#'))
+        && clean.ends_with('#')
+        && clean.chars().all(|c| c.is_ascii_digit() || c == '*' || c == '#')
+}
+
+/// Send a 3GPP USSD code (e.g. `*101#`) and return the operator reply text
+pub fn ussd(code: &str) -> Result<String, String> {
+    let clean: String = code.chars().filter(|c| c.is_ascii_digit() || *c == '*' || *c == '#').collect();
+    if clean.is_empty() {
+        return Err("Empty USSD code".into());
+    }
+    let out = Command::new("mmcli")
+        .args(["-m", "any", &format!("--3gpp-ussd-initiate={clean}")])
+        .output()
+        .map_err(|e| format!("mmcli failed: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !out.status.success() {
+        return Err(if stderr.is_empty() { "USSD request failed".into() } else { stderr });
+    }
+    // ModemManager prints: "USSD session initiated; new reply from network: '...'"
+    if let Some((_, rest)) = stdout.split_once("network:") {
+        let trimmed = rest.trim().trim_matches('\'').trim_matches('"').trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Ok(if stdout.is_empty() { "USSD sent".into() } else { stdout })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sms {
     pub path: String,
@@ -390,15 +424,28 @@ pub fn ensure_data_connection() -> bool {
     Command::new("nmcli").args(&args).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// The internet APN of an operator (MCC+MNC, "22201") from
-/// serviceproviders.xml; the first one marked for internet, or the first one
+/// The internet APN of an operator (MCC+MNC, "22201" or "45205") from
+/// serviceproviders.xml, with built-in fallback for common carriers.
 pub fn apn_for(code: &str) -> Option<String> {
     if code.len() < 5 {
         return None;
     }
     let (mcc, mnc) = code.split_at(3);
-    let xml = std::fs::read_to_string("/usr/share/mobile-broadband-provider-info/serviceproviders.xml").ok()?;
-    apn_in(&xml, mcc, mnc)
+    if let Ok(xml) = std::fs::read_to_string("/usr/share/mobile-broadband-provider-info/serviceproviders.xml") {
+        if let Some(apn) = apn_in(&xml, mcc, mnc) {
+            return Some(apn);
+        }
+    }
+    // Built-in fallbacks (Vietnam carriers when mobile-broadband-provider-info is missing)
+    let mnc_n = mnc.trim_start_matches('0');
+    match (mcc, mnc_n) {
+        ("452", "1") => Some("m-wap".into()),       // MobiFone
+        ("452", "2") => Some("m3-world".into()),    // VinaPhone
+        ("452", "4") => Some("v-internet".into()),  // Viettel
+        ("452", "5") => Some("v-internet".into()),  // Vietnamobile
+        ("452", "8") => Some("v-internet".into()),  // iTel
+        _ => None,
+    }
 }
 
 pub fn apn_in(xml: &str, mcc: &str, mnc: &str) -> Option<String> {
@@ -433,5 +480,11 @@ mod apn_tests {
         assert_eq!(super::apn_in(xml, "222", "01").as_deref(), Some("ibox.tim.it"));
         assert_eq!(super::apn_in(xml, "222", "50").as_deref(), Some("iliad"));
         assert_eq!(super::apn_in(xml, "222", "99"), None);
+        assert!(super::is_ussd("*101#"));
+        assert!(super::is_ussd("*102*1#"));
+        assert!(!super::is_ussd("0901234567"));
+        assert!(!super::is_ussd("*1"));
+        assert!(super::apn_for("45205").is_some());
+        assert!(super::apn_for("45204").is_some());
     }
 }

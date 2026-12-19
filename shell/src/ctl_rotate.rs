@@ -15,6 +15,13 @@ use slint::ComponentHandle;
 static WANTED: AtomicU32 = AtomicU32::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static SCREEN_ON: AtomicBool = AtomicBool::new(true);
+static LAST_TURN_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// True when the screen rotated within the last `window_ms` milliseconds
+pub fn recently_rotated(window_ms: u64) -> bool {
+    let t = LAST_TURN_MS.load(Ordering::Relaxed);
+    t > 0 && crate::keys::mono_ms().saturating_sub(t) <= window_ms
+}
 
 thread_local! {
     static NOW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -203,6 +210,7 @@ fn turn(ui: &AppWindow, deg: u32) {
     if from == deg {
         return;
     }
+    LAST_TURN_MS.store(crate::keys::mono_ms(), Ordering::Relaxed);
     let mut delta = deg as i32 - from as i32;
     if delta > 180 {
         delta -= 360;

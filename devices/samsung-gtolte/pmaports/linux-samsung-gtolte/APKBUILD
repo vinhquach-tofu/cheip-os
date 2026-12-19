@@ -2,7 +2,7 @@
 _flavor="samsung-gtolte"
 pkgname="linux-$_flavor"
 pkgver=7.2.8
-pkgrel=2
+pkgrel=3
 pkgdesc="Mainline Linux 7.2.8 kernel for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)"
 arch="aarch64"
 _carch="arm64"
@@ -92,6 +92,23 @@ if "&venus_mem" not in base:
         "&venus_mem {\n\tstatus = \"okay\";\n};\n\n&xo_board {",
         1,
     )
+
+# Enable LTE cellular modem data path (BAM-DMUX -> rmnet0..7) for ModemManager / 4G LTE
+if "&bam_dmux" not in base:
+    base = base.replace(
+        "&modem {",
+        "&bam_dmux_dma {\n\tstatus = \"okay\";\n};\n\n&bam_dmux {\n\tstatus = \"okay\";\n};\n\n&modem {",
+        1,
+    )
+
+# Restore Q6Voice VoiceMMode1 DAI link for cellular voice calls on LTE variant (SM-T295)
+base, n_voice = re.subn(
+    r'\s*/\*\s*Wi-Fi only: no modem, no voice calls\s*\*/\s*\n\s*/delete-node/\s+voicemmode1-dai-link;\s*',
+    "\n",
+    base,
+    count=1,
+)
+assert n_voice == 1, f"Failed to restore voicemmode1-dai-link (matched {n_voice})"
 
 assert '"samsung,gtowifi-ili9881c-ld"' in base, "Missing ili9881c panel compatible"
 

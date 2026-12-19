@@ -694,7 +694,21 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
             } else if was_shown {
                 g.set_wl_has_frame(false);
                 if g.get_app_open() {
-                    g.invoke_close_app();
+                    let closing_app = g.get_app_id().to_string();
+                    if crate::ctl_rotate::recently_rotated(2200) {
+                        // Waydroid/Wayland apps often recreate their surface when the screen
+                        // rotates: wait briefly for the replacement window instead of closing.
+                        slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {
+                            let Some(ui) = crate::controller::ui_handle() else { return };
+                            let g = ui.global::<Shell>();
+                            let still_missing = WL.with(|w| w.borrow().shown.is_none());
+                            if still_missing && g.get_app_open() && g.get_app_id().as_str() == closing_app {
+                                g.invoke_close_app();
+                            }
+                        });
+                    } else {
+                        g.invoke_close_app();
+                    }
                 }
             }
         }

@@ -3,7 +3,7 @@ description="Extract Qualcomm firmware from SM-T295 eMMC partitions on first boo
 
 depend() {
 	need localmount
-	before networkmanager bluetooth cheip-shell
+	before rmtfs modemmanager networkmanager bluetooth cheip-shell
 }
 
 start() {
