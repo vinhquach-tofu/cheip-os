@@ -870,7 +870,7 @@ pub fn take_screenshot(ui: &AppWindow) {
     });
 }
 
-pub /// Restore backlight ONLY after Slint renders & flips the first awake frame
+/// Restore backlight ONLY after Slint renders & flips the first awake frame
 /// (~45 ms), preventing the brief black-backlight flash on double-tap/Power wake.
 fn wake_backlight_after_frame(ui: &AppWindow, live: bool) {
     ui.window().request_redraw();
@@ -887,7 +887,7 @@ fn wake_backlight_after_frame(ui: &AppWindow, live: bool) {
     });
 }
 
-fn on_key(k: crate::keys::Key) {
+pub fn on_key(k: crate::keys::Key) {
     let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
     let mut s = st.borrow_mut();
     match k {
