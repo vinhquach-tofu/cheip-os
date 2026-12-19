@@ -435,63 +435,6 @@ fn opt(st: &State, k: &str) -> String {
     if k == "dev_color" {
         return st.store.data.prefs.get("dev_color").cloned().unwrap_or_else(|| "Disabled".into());
     }
-    if k == "font_size" {
-        let sc: f32 = if val.contains("85") { 0.85 } else if val.contains("115") { 1.15 } else if val.contains("130") { 1.30 } else { 1.0 };
-        s.store.data.prefs.insert("font_scale".into(), format!("{sc:.2}"));
-        s.store.save();
-        ui.global::<Style>().set_font_scale(sc);
-        toast(ui, &format!("Font size: {val}"));
-    }
-    if k == "zram" {
-        let mb: &str = if val.starts_with("512") { "512" } else if val.starts_with("768") { "768" } else if val.starts_with("1024") { "1024" } else if val.starts_with("1536") { "1536" } else if val.starts_with("2048") { "2048" } else { "0" };
-        let mb_s = mb.to_string();
-        if s.live {
-            std::thread::spawn(move || { crate::system::helper(&["zram", &mb_s]); });
-        }
-        toast(ui, &format!("ZRAM swap set to {val}"));
-    }
-    if k == "dev_oc" {
-        let mode = if val.starts_with("Smooth") { "smooth60" }
-            else if val.starts_with("Turbo") { "turbo" }
-            else if val.starts_with("Extreme") { "extreme" }
-            else if val.starts_with("Cool") { "cool" }
-            else { "balanced" };
-        s.store.data.prefs.insert("oc_mode".into(), mode.into());
-        s.store.save();
-        let m = mode.to_string();
-        if s.live {
-            std::thread::spawn(move || { crate::system::helper(&["oc", &m]); });
-        }
-        toast(ui, &format!("Overclock mode: {val}"));
-    }
-    if k == "dev_bg" {
-        let clean = !val.starts_with("Standard");
-        s.store.data.prefs.insert("standby_clean".into(), if clean { "1" } else { "0" }.into());
-        s.store.save();
-        ui.global::<Sys>().set_standby_clean(clean);
-        toast(ui, &format!("Background limit: {val}"));
-    }
-    if k == "dev_color" {
-        let sysg = ui.global::<Sys>();
-        if val.starts_with("Monochromacy") {
-            sysg.set_reading_mode(true);
-            sysg.set_ereader_mode(false);
-        } else if val.starts_with("Warm") {
-            sysg.set_reading_mode(false);
-            sysg.set_ereader_mode(true);
-        } else if val.starts_with("AMOLED") {
-            sysg.set_reading_mode(false);
-            sysg.set_ereader_mode(false);
-            ui.global::<Style>().invoke_set_scheme(5);
-        } else {
-            sysg.set_reading_mode(false);
-            sysg.set_ereader_mode(false);
-            if ui.global::<Style>().get_scheme() == 5 {
-                ui.global::<Style>().invoke_set_scheme(0);
-            }
-        }
-        toast(ui, &format!("Color space: {val}"));
-    }
     if k == "dev_gov" {
         if let Ok(g) = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") {
             let g = g.trim();
