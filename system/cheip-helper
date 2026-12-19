@@ -283,45 +283,60 @@ case "${1:-}" in
 					rm -f /var/lib/cheip/android-soft
 				fi
 				[ -e /sys/module/msm/parameters/vram_overflow ] && touch /var/lib/cheip/android-gpu-retry1
+				# 2 GB+ RAM devices (e.g. SM-T295) run full Android (not 1 GB Go) unless
+				# the user explicitly selects Go Lite mode (/var/lib/cheip/android-lite).
+				MEM_KB=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)
+				case "$MEM_KB" in ''|*[!0-9]*) MEM_KB=0 ;; esac
+				HIGH_RAM=0
+				[ "$MEM_KB" -ge 1400000 ] && [ ! -e /var/lib/cheip/android-lite ] && HIGH_RAM=1
+				NEED_UPG=0
 				if [ -e /var/lib/cheip/android-soft ]; then GR=default; GL=swiftshader; else GR=gbm; GL=mesa; fi
 				if [ -f $C ] && ! grep -q "^ro.hardware.egl = $GL\$" $C; then
 					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
 					sed -i '/^ro.hardware.gralloc/d; /^ro.hardware.egl/d; /^debug.hwui.renderer/d' $C
 					sed -i "/^\[properties\]/a ro.hardware.gralloc = $GR\nro.hardware.egl = $GL" $C
-					waydroid upgrade --offline >/dev/null 2>&1
+					NEED_UPG=1
 				fi
-				# lighter Android: no window animations, no launcher wallpaper work
+				# lighter Android animations & dex2oat threads matching CPU core count
+				DEX_T=2; [ "$HIGH_RAM" = 1 ] && DEX_T=4
 				if [ -f $C ] && ! grep -q "^persist.sys.window_animation_scale" $C; then
-					sed -i '/^\[properties\]/a persist.sys.window_animation_scale = 0\npersist.sys.transition_animation_scale = 0.5\npersist.sys.animator_duration_scale = 0.5\ndalvik.vm.dex2oat-threads = 2\ndalvik.vm.image-dex2oat-threads = 2\npm.dexopt.first-boot = verify\npm.dexopt.boot = verify\npm.dexopt.install = quicken' $C
-					waydroid upgrade --offline >/dev/null 2>&1
+					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
+					sed -i "/^\[properties\]/a persist.sys.window_animation_scale = 0\npersist.sys.transition_animation_scale = 0.5\npersist.sys.animator_duration_scale = 0.5\ndalvik.vm.dex2oat-threads = $DEX_T\ndalvik.vm.image-dex2oat-threads = $DEX_T\npm.dexopt.first-boot = verify\npm.dexopt.boot = verify\npm.dexopt.install = quicken" $C
+					NEED_UPG=1
 				fi
-				# Android Go settings: 1 GB phone. Less memory per app, fewer
-				# background services, so the shell is not starved (0.5.6: the
-				# shell restarted while Android booted)
-				if [ -f $C ] && ! grep -q "^ro.config.low_ram = true" $C; then
+				if [ "$HIGH_RAM" = 1 ]; then
+					WANT_LR=false; WANT_HG=192m; WANT_HS=384m; WANT_LL=700; WANT_LM=500
+				else
+					WANT_LR=true; WANT_HG=96m; WANT_HS=192m; WANT_LL=1001; WANT_LM=800
+				fi
+				if [ -f $C ] && ! grep -q "^ro.config.low_ram = $WANT_LR\$" $C; then
 					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
 					sed -i '/^ro.config.low_ram/d; /^dalvik.vm.heapgrowthlimit/d; /^dalvik.vm.heapsize/d; /^ro.lmk.critical_upgrade/d' $C
-					sed -i '/^\[properties\]/a ro.config.low_ram = true\ndalvik.vm.heapgrowthlimit = 96m\ndalvik.vm.heapsize = 192m\nro.lmk.critical_upgrade = true' $C
-					waydroid upgrade --offline >/dev/null 2>&1
+					sed -i "/^\[properties\]/a ro.config.low_ram = $WANT_LR\ndalvik.vm.heapgrowthlimit = $WANT_HG\ndalvik.vm.heapsize = $WANT_HS\nro.lmk.critical_upgrade = true" $C
+					NEED_UPG=1
 				fi
-				# Android's memory killer: in the container its per-app memory
-				# groups are missing ("Querying MemSoftLimit path failed"), so it
-				# never closed a background app and Android filled the phone.
-				# The kernel's memory pressure (PSI) and the free memory levels
-				# work without them, as on an Android Go phone (04/12)
-				if [ -f $C ] && ! grep -q "^ro.lmk.use_psi" $C; then
+				if [ -f $C ] && ! grep -q "^ro.lmk.low = $WANT_LL\$" $C; then
 					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
 					sed -i '/^ro.lmk.use_psi/d; /^ro.lmk.use_minfree_levels/d; /^ro.lmk.low/d; /^ro.lmk.medium/d; /^ro.lmk.kill_heaviest_task/d' $C
-					sed -i '/^\[properties\]/a ro.lmk.use_psi = true\nro.lmk.use_minfree_levels = true\nro.lmk.low = 1001\nro.lmk.medium = 800\nro.lmk.kill_heaviest_task = true' $C
-					waydroid upgrade --offline >/dev/null 2>&1
+					sed -i "/^\[properties\]/a ro.lmk.use_psi = true\nro.lmk.use_minfree_levels = true\nro.lmk.low = $WANT_LL\nro.lmk.medium = $WANT_LM\nro.lmk.kill_heaviest_task = true" $C
+					NEED_UPG=1
+				fi
+				# Smooth Lite rendering tweaks: disable heavy Android 13 blur shaders & color
+				# management overhead, force SkiaGL (Adreno 504 OpenGL ES, avoids A5xx Vulkan issues)
+				if [ -f $C ] && ! grep -q "^persist.sys.sf.disable_blurs" $C; then
+					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
+					sed -i '/^persist.sys.sf.disable_blurs/d; /^ro.surface_flinger.use_color_management/d; /^debug.hwui.renderer/d' $C
+					sed -i '/^\[properties\]/a persist.sys.sf.disable_blurs = 1\nro.surface_flinger.use_color_management = false\ndebug.hwui.renderer = skiagl' $C
+					NEED_UPG=1
 				fi
 				# No boot animation: it never ends on a slow start and alone took
 				# 400 MB and a core (04/12: 15 minutes of bootanimation)
 				if [ -f $C ] && ! grep -q "^debug.sf.nobootanimation" $C; then
 					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
 					sed -i '/^\[properties\]/a debug.sf.nobootanimation = 1' $C
-					waydroid upgrade --offline >/dev/null 2>&1
+					NEED_UPG=1
 				fi
+				[ "$NEED_UPG" = 1 ] && waydroid upgrade --offline >/dev/null 2>&1 || true
 				# One set of folders for both: Android's Download, Pictures, Music
 				# and Documents are the Cheip OS ones (Files), mounted before the
 				# container starts (its data is bound with rbind, so they show
@@ -348,18 +363,27 @@ case "${1:-}" in
 				done
 				# if memory runs out, Android goes first, never the shell
 				for p in $(pidof lxc-start); do echo 600 > /proc/$p/oom_score_adj 2>/dev/null; done
-				# GPU start watched: not up in 10 minutes, back to the CPU
+				# GPU start watched: ONLY count ticks while the container is actually RUNNING
+				# (a STOPPED container waiting for `waydroid session start` or a FROZEN container
+				# must never trigger a false fallback to SwiftShader CPU rendering!).
 				if [ ! -e /var/lib/cheip/android-soft ]; then
 					(
-						i=0
-						while [ $i -lt 120 ]; do
-							sleep 5; i=$((i+1))
+						run_ticks=0
+						total_ticks=0
+						while [ $total_ticks -lt 180 ]; do
+							sleep 5; total_ticks=$((total_ticks+1))
+							ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || echo STOPPED)
+							[ "$ST" = RUNNING ] || continue
+							run_ticks=$((run_ticks+1))
 							[ "$(timeout 8 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ')" = 1 ] && exit 0
+							if [ $run_ticks -ge 60 ]; then
+								echo "$(date) android: no boot on GPU after 5m RUNNING, back to SwiftShader" >> /var/log/cheip-android.txt
+								touch /var/lib/cheip/android-soft
+								rc-service waydroid-container stop
+								"$0" android start
+								exit 0
+							fi
 						done
-						echo "$(date) android: no boot on the GPU, back to SwiftShader" >> /var/log/cheip-android.txt
-						touch /var/lib/cheip/android-soft
-						rc-service waydroid-container stop
-						"$0" android start
 					) >/dev/null 2>&1 &
 				fi
 				;;
@@ -379,10 +403,12 @@ case "${1:-}" in
 					I=/var/lib/waydroid/images; C=/var/lib/waydroid/cache_http
 					mkdir -p $I $C
 					rc=0
+					ARCH_W="waydroid_arm"
+					[ "$(uname -m)" = "aarch64" ] && ARCH_W="waydroid_arm64"
 					for kind in system vendor; do
 						case $kind in
-							system) J=https://ota.waydro.id/system/lineage/waydroid_arm/VANILLA.json ;;
-							vendor) J=https://ota.waydro.id/vendor/waydroid_arm/MAINLINE.json ;;
+							system) J="https://ota.waydro.id/system/lineage/$ARCH_W/VANILLA.json" ;;
+							vendor) J="https://ota.waydro.id/vendor/$ARCH_W/MAINLINE.json" ;;
 						esac
 						[ -s $I/$kind.img ] && [ -e $C/$kind.done ] && continue
 						set -- $(wget -qO- "$J" | python3 -c 'import json,sys; r=json.load(sys.stdin)["response"][-1]; print(r["url"], r["id"])' 2>/dev/null)
@@ -568,21 +594,247 @@ case "${1:-}" in
 				acmd 20 activity start-activity -a android.intent.action.SEND -t text/plain -f 0x10000000 --es android.intent.extra.TEXT "$4" -p "$3" >/dev/null 2>&1
 				;;
 			install)
-				# Install a downloaded APK directly through Android's package manager
-				# (does not depend on waydroidplatform binder service, and unfreezes first)
+				# Install an APK or split bundle (.apk / .xapk / .apks) directly through
+				# Android's package manager with -g (auto-grant runtime permissions) and
+				# automatic OBB extraction for .xapk game bundles.
 				apk="${3:-}"
 				case "$apk" in
 					*..* ) echo "bad apk path" >&2; exit 2 ;;
-					/home/*/.cache/cheip/thumbs/store/*.apk|/home/*/.cache/cheip/store/*.apk) ;;
+					/home/*/.cache/cheip/thumbs/store/*.apk|/home/*/.cache/cheip/store/*.apk|/home/*/Downloads/*.apk|/home/*/Downloads/*/*.apk|/home/*/Downloads/*.xapk|/home/*/Downloads/*.apks|/home/*/Documents/*.apk|/home/*/Documents/*.xapk|/home/*/Documents/*.apks) ;;
 					*) echo "bad apk path" >&2; exit 2 ;;
 				esac
 				[ -f "$apk" ] || { echo "apk not found" >&2; exit 1; }
 				if [ "$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)" = FROZEN ]; then
 					lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
 				fi
-				sz=$(stat -c %s "$apk" 2>/dev/null || echo 0)
-				[ "$sz" -gt 0 ] || exit 1
-				timeout 120 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/cmd package install -r -S "$sz" < "$apk" 2>&1 | grep -q Success
+				case "$apk" in
+					*.xapk|*.XAPK|*.apks|*.APKS)
+						SD="$TMPD/splits"
+						mkdir -p "$SD"
+						unzip -q -o "$apk" -d "$SD" || { echo "unzip failed" >&2; exit 1; }
+						# Copy OBB assets if present in .xapk bundle
+						if [ -d "$SD/Android/obb" ]; then
+							W=$(sed -n 's/^lxc.mount.entry = \([^ ]*\) data none.*/\1/p' /var/lib/waydroid/lxc/waydroid/config* 2>/dev/null | head -n 1)
+							if [ -n "$W" ] && [ -d "$W/media/0" ]; then
+								mkdir -p "$W/media/0/Android/obb"
+								cp -r "$SD/Android/obb/." "$W/media/0/Android/obb/" 2>/dev/null || true
+								chown -R 1023:1023 "$W/media/0/Android/obb" 2>/dev/null || true
+							fi
+						fi
+						SID=$(acmd 30 package install-create -r -g 2>&1 | sed -n 's/.*\[\([0-9]*\)\].*/\1/p' | head -n 1)
+						[ -n "$SID" ] || SID=$(acmd 30 package install-create -r 2>&1 | sed -n 's/.*\[\([0-9]*\)\].*/\1/p' | head -n 1)
+						[ -n "$SID" ] || { echo "install-create failed" >&2; exit 1; }
+						idx=0
+						for sp in $(find "$SD" -maxdepth 3 -type f -iname '*.apk'); do
+							ssz=$(stat -c %s "$sp" 2>/dev/null || echo 0)
+							[ "$ssz" -gt 0 ] || continue
+							timeout 90 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/cmd package install-write -S "$ssz" "$SID" "split_${idx}.apk" - < "$sp" >/dev/null 2>&1 || { acmd 15 package install-abandon "$SID" >/dev/null 2>&1 || true; exit 1; }
+							idx=$((idx + 1))
+						done
+						[ "$idx" -gt 0 ] || { acmd 15 package install-abandon "$SID" >/dev/null 2>&1 || true; exit 1; }
+						acmd 120 package install-commit "$SID" 2>&1 | grep -q Success
+						;;
+					*)
+						sz=$(stat -c %s "$apk" 2>/dev/null || echo 0)
+						[ "$sz" -gt 0 ] || exit 1
+						# -g auto-grants runtime permissions (fixes hidden permission dialogs & crashes);
+						# fall back to -r alone if a legacy APK rejects -g.
+						if timeout 120 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/cmd package install -r -g -S "$sz" < "$apk" 2>&1 | grep -q Success; then
+							true
+						else
+							timeout 120 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/cmd package install -r -S "$sz" < "$apk" 2>&1 | grep -q Success
+						fi
+						;;
+				esac
+				;;
+			lite-tune)
+				# Custom Cheip Android Lite Optimizer: smooth 60 FPS GPU UI, no heavy Android 13
+				# blurs/animations, safe debloat (NEVER breaks WebView, DocumentsUI, PackageInstaller,
+				# PermissionController, Launcher3/Trebuchet, Settings, or Keyboard), and cache trim.
+				C=/var/lib/waydroid/waydroid.cfg
+				rm -f /var/lib/cheip/android-soft /var/lib/cheip/android-lite
+				if [ -f "$C" ]; then
+					grep -q '^\[properties\]' "$C" || printf '\n[properties]\n' >> "$C"
+					sed -i '/^ro.hardware.gralloc/d; /^ro.hardware.egl/d; /^debug.hwui.renderer/d; /^persist.sys.sf.disable_blurs/d; /^ro.surface_flinger.use_color_management/d; /^persist.sys.window_animation_scale/d; /^persist.sys.transition_animation_scale/d; /^persist.sys.animator_duration_scale/d; /^ro.config.low_ram/d; /^dalvik.vm.heapgrowthlimit/d; /^dalvik.vm.heapsize/d; /^ro.lmk.low/d; /^ro.lmk.medium/d; /^dalvik.vm.dex2oat-threads/d; /^dalvik.vm.image-dex2oat-threads/d' "$C"
+					sed -i '/^\[properties\]/a ro.hardware.gralloc = gbm\nro.hardware.egl = mesa\ndebug.hwui.renderer = skiagl\npersist.sys.sf.disable_blurs = 1\nro.surface_flinger.use_color_management = false\npersist.sys.window_animation_scale = 0\npersist.sys.transition_animation_scale = 0\npersist.sys.animator_duration_scale = 0.35\nro.config.low_ram = false\ndalvik.vm.heapgrowthlimit = 192m\ndalvik.vm.heapsize = 384m\nro.lmk.low = 700\nro.lmk.medium = 500\ndalvik.vm.dex2oat-threads = 4\ndalvik.vm.image-dex2oat-threads = 4' "$C"
+					waydroid upgrade --offline >/dev/null 2>&1 || true
+				fi
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+				[ "$ST" = FROZEN ] && lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
+				if [ "$ST" = RUNNING ] || [ "$ST" = FROZEN ]; then
+					acmd 10 settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+					acmd 10 settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+					acmd 10 settings put global animator_duration_scale 0.35 >/dev/null 2>&1 || true
+					acmd 10 settings put global cached_apps_freezer enabled >/dev/null 2>&1 || true
+					acmd 10 settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+					acmd 10 settings put secure install_non_market_apps 1 >/dev/null 2>&1 || true
+					acmd 10 settings put secure show_ime_with_hard_keyboard 1 >/dev/null 2>&1 || true
+					acmd 10 device_config put activity_manager max_cached_processes 4 >/dev/null 2>&1 || true
+					# Safe debloat: never touches webview, documentsui, packageinstaller, permissioncontroller, launcher, settings
+					for p in org.lineageos.updater org.lineageos.waydroidupdater org.lineageos.recorder org.lineageos.eleven \
+						org.lineageos.etar org.lineageos.jelly org.lineageos.aperture org.lineageos.audiofx \
+						com.android.musicfx com.android.printspooler com.android.bips com.android.bookmarkprovider \
+						com.android.calllogbackup com.android.dreams.basic com.android.dreams.phototable com.android.egg \
+						com.android.wallpaper.livepicker com.android.wallpaperbackup com.android.traceur \
+						com.android.gallery3d com.android.messaging com.android.dialer com.android.emergency \
+						com.android.cellbroadcastreceiver com.android.cellbroadcastreceiver.module \
+						com.android.calendar com.android.deskclock com.android.camera2 \
+						com.android.email com.android.exchange com.android.providers.partnerbookmarks; do
+						acmd 6 package disable-user --user 0 "$p" >/dev/null 2>&1 || true
+					done
+					acmd 15 package trim-caches 512M >/dev/null 2>&1 || true
+					echo "Cheip Android Lite tuned live (Adreno 504 GPU + No Blurs + Safe Debloat)"
+				else
+					echo "Cheip Android Lite saved (Adreno 504 GPU + 384m Heap — active on next start)"
+				fi
+				;;
+			status-info)
+				# Machine-readable status line: STATE|GPU|RAMMODE|ADB|DPI|IP|PKGS
+				C=/var/lib/waydroid/waydroid.cfg
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || echo STOPPED)
+				[ -n "$ST" ] || ST=STOPPED
+				GPU=gpu
+				[ -e /var/lib/cheip/android-soft ] && GPU=cpu
+				if [ -f "$C" ] && grep -q '^ro.hardware.egl = swiftshader' "$C" 2>/dev/null; then GPU=cpu; fi
+				MEM_KB=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)
+				RAMM=lite
+				[ "${MEM_KB:-0}" -ge 1400000 ] && [ ! -e /var/lib/cheip/android-lite ] && RAMM=full
+				ADB=off
+				[ -e /var/lib/cheip/android-adb ] && ADB=on
+				if [ -f "$C" ] && grep -qi '^auto_adb = True' "$C" 2>/dev/null; then ADB=on; fi
+				DPI=213
+				[ -s /var/lib/cheip/android-dpi ] && DPI=$(cat /var/lib/cheip/android-dpi 2>/dev/null || echo 213)
+				WIP=""
+				PKGS=0
+				if [ "$ST" = RUNNING ]; then
+					WIP=$(timeout 4 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)
+					PKGS=$(acmd 6 package list packages -3 2>/dev/null | grep -c '^package:' || echo 0)
+				fi
+				printf '%s|%s|%s|%s|%s|%s|%s\n' "$ST" "$GPU" "$RAMM" "$ADB" "$DPI" "$WIP" "$PKGS"
+				;;
+			gpu)
+				# Switch between Adreno hardware GPU (gbm/mesa) and SwiftShader CPU fallback
+				mkdir -p /var/lib/cheip
+				C=/var/lib/waydroid/waydroid.cfg
+				case "${3:-}" in
+					on)  rm -f /var/lib/cheip/android-soft; GR=gbm; GL=mesa ;;
+					off) touch /var/lib/cheip/android-soft; GR=default; GL=swiftshader ;;
+					*) echo "uso: android gpu on|off" >&2; exit 2 ;;
+				esac
+				if [ -f "$C" ]; then
+					grep -q '^\[properties\]' "$C" || printf '\n[properties]\n' >> "$C"
+					sed -i '/^ro.hardware.gralloc/d; /^ro.hardware.egl/d; /^debug.hwui.renderer/d' "$C"
+					sed -i "/^\[properties\]/a ro.hardware.gralloc = $GR\nro.hardware.egl = $GL" "$C"
+					waydroid upgrade --offline >/dev/null 2>&1 || true
+				fi
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+				if [ "$ST" = RUNNING ] || [ "$ST" = FROZEN ]; then
+					rc-service waydroid-container stop >/dev/null 2>&1 || true
+					"$0" android start
+				fi
+				;;
+			ram-mode)
+				# Switch between 2 GB Full Android (multi-app, 384m heap) and Ultra-Lite Go
+				mkdir -p /var/lib/cheip
+				C=/var/lib/waydroid/waydroid.cfg
+				case "${3:-}" in
+					full) rm -f /var/lib/cheip/android-lite; LR=false; HG=192m; HS=384m; LL=700; LM=500 ;;
+					lite) touch /var/lib/cheip/android-lite; LR=true; HG=96m; HS=192m; LL=1001; LM=800 ;;
+					*) echo "uso: android ram-mode full|lite" >&2; exit 2 ;;
+				esac
+				if [ -f "$C" ]; then
+					grep -q '^\[properties\]' "$C" || printf '\n[properties]\n' >> "$C"
+					sed -i '/^ro.config.low_ram/d; /^dalvik.vm.heapgrowthlimit/d; /^dalvik.vm.heapsize/d; /^ro.lmk.low/d; /^ro.lmk.medium/d' "$C"
+					sed -i "/^\[properties\]/a ro.config.low_ram = $LR\ndalvik.vm.heapgrowthlimit = $HG\ndalvik.vm.heapsize = $HS\nro.lmk.low = $LL\nro.lmk.medium = $LM" "$C"
+					waydroid upgrade --offline >/dev/null 2>&1 || true
+				fi
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+				if [ "$ST" = RUNNING ] || [ "$ST" = FROZEN ]; then
+					rc-service waydroid-container stop >/dev/null 2>&1 || true
+					"$0" android start
+				fi
+				;;
+			adb)
+				# Enable/disable ADB over TCP :5555 (with host iptables forward so PC can adb connect 172.16.42.1:5555)
+				mkdir -p /var/lib/cheip
+				C=/var/lib/waydroid/waydroid.cfg
+				case "${3:-}" in
+					on)
+						touch /var/lib/cheip/android-adb
+						if [ -f "$C" ]; then
+							sed -i 's/^auto_adb = .*/auto_adb = True/' "$C"
+							grep -q '^\[properties\]' "$C" || printf '\n[properties]\n' >> "$C"
+							sed -i '/^persist.waydroid.adb_port/d; /^service.adb.tcp.port/d' "$C"
+							sed -i '/^\[properties\]/a service.adb.tcp.port = 5555\npersist.waydroid.adb_port = 5555' "$C"
+						fi
+						ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+						[ "$ST" = FROZEN ] && lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
+						if [ "$ST" = RUNNING ] || [ "$ST" = FROZEN ]; then
+							timeout 10 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh -c 'setprop service.adb.tcp.port 5555; setprop persist.adb.tcp.port 5555; stop adbd; start adbd' >/dev/null 2>&1 || true
+							WIP=$(timeout 4 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)
+							if [ -n "$WIP" ] && command -v iptables >/dev/null 2>&1; then
+								echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
+								iptables -t nat -D PREROUTING -p tcp --dport 5555 -j DNAT --to-destination "${WIP}:5555" 2>/dev/null || true
+								iptables -t nat -A PREROUTING -p tcp --dport 5555 -j DNAT --to-destination "${WIP}:5555" 2>/dev/null || true
+								iptables -C FORWARD -p tcp -d "$WIP" --dport 5555 -j ACCEPT 2>/dev/null || iptables -A FORWARD -p tcp -d "$WIP" --dport 5555 -j ACCEPT 2>/dev/null || true
+								iptables -t nat -C POSTROUTING -p tcp -d "$WIP" --dport 5555 -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -p tcp -d "$WIP" --dport 5555 -j MASQUERADE 2>/dev/null || true
+							fi
+						fi
+						;;
+					off)
+						rm -f /var/lib/cheip/android-adb
+						[ -f "$C" ] && sed -i 's/^auto_adb = .*/auto_adb = False/' "$C" || true
+						ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+						if [ "$ST" = RUNNING ]; then
+							WIP=$(timeout 4 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)
+							timeout 10 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/sh -c 'setprop service.adb.tcp.port -1; stop adbd' >/dev/null 2>&1 || true
+							if [ -n "$WIP" ] && command -v iptables >/dev/null 2>&1; then
+								iptables -t nat -D PREROUTING -p tcp --dport 5555 -j DNAT --to-destination "${WIP}:5555" 2>/dev/null || true
+								iptables -D FORWARD -p tcp -d "$WIP" --dport 5555 -j ACCEPT 2>/dev/null || true
+								iptables -t nat -D POSTROUTING -p tcp -d "$WIP" --dport 5555 -j MASQUERADE 2>/dev/null || true
+							fi
+						fi
+						;;
+					*) echo "uso: android adb on|off" >&2; exit 2 ;;
+				esac
+				;;
+			dpi)
+				# Live Android display density switcher (Tablet 160 / Compact 180 / Native 213 / Phone 260)
+				mkdir -p /var/lib/cheip
+				VAL="${3:-}"
+				case "$VAL" in
+					160|180|213|240|260|280|reset) ;;
+					*) echo "uso: android dpi 160|180|213|240|260|280|reset" >&2; exit 2 ;;
+				esac
+				[ "$VAL" = reset ] && echo 213 > /var/lib/cheip/android-dpi || echo "$VAL" > /var/lib/cheip/android-dpi
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+				[ "$ST" = FROZEN ] && lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
+				if [ "$ST" = RUNNING ] || [ "$ST" = FROZEN ]; then
+					timeout 10 lxc-attach -P /var/lib/waydroid/lxc -n waydroid --clear-env -- /system/bin/wm density "$VAL" >/dev/null 2>&1 || true
+				fi
+				;;
+			grant-all)
+				# Enable sideloading and grant common permissions to all user-installed apps
+				ST=$(lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH 2>/dev/null || true)
+				[ "$ST" = FROZEN ] && lxc-unfreeze -P /var/lib/waydroid/lxc -n waydroid >/dev/null 2>&1 || true
+				[ "$ST" = RUNNING ] || [ "$ST" = FROZEN ] || { echo "Android not running" >&2; exit 1; }
+				acmd 15 settings put secure install_non_market_apps 1 >/dev/null 2>&1 || true
+				acmd 15 settings put secure show_ime_with_hard_keyboard 1 >/dev/null 2>&1 || true
+				CNT=0
+				for line in $(acmd 15 package list packages -3 2>/dev/null | tr -d '\r'); do
+					pkg=${line#package:}
+					[ -n "$pkg" ] || continue
+					for perm in android.permission.READ_EXTERNAL_STORAGE android.permission.WRITE_EXTERNAL_STORAGE android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO android.permission.READ_MEDIA_AUDIO android.permission.POST_NOTIFICATIONS android.permission.CAMERA android.permission.RECORD_AUDIO; do
+						acmd 8 package grant "$pkg" "$perm" >/dev/null 2>&1 || true
+					done
+					CNT=$((CNT + 1))
+				done
+				echo "granted=$CNT"
+				;;
+			restart)
+				rc-service waydroid-container stop >/dev/null 2>&1 || lxc-stop -P /var/lib/waydroid/lxc -n waydroid -k >/dev/null 2>&1 || true
+				sleep 1
+				"$0" android start
 				;;
 			has|uninstall|force-stop)
 				case "${3:-}" in
@@ -594,7 +846,7 @@ case "${1:-}" in
 					force-stop) acmd 15 activity force-stop "$3" >/dev/null 2>&1; true ;;
 				esac
 				;;
-			*) echo "uso: android start|stop|setup|booted|unfreeze|freeze|slim|pkgs|du|install|has|uninstall|force-stop|perms|perm|share" >&2; exit 2 ;;
+			*) echo "uso: android start|stop|restart|setup|booted|unfreeze|freeze|slim|pkgs|du|install|lite-tune|has|uninstall|force-stop|perms|perm|share|status-info|gpu|ram-mode|adb|dpi|grant-all" >&2; exit 2 ;;
 		esac
 		;;
 	browser)
@@ -827,7 +1079,67 @@ CONF
 				) </dev/null >/dev/null 2>&1 &
 				echo $! > "$D/pid"
 				;;
-			*) echo "uso: modem reprobe|gps-on" >&2; exit 2 ;;
+			band)
+				# LTE / 3G / Auto preferred radio mode (via qmicli qrtr or mmcli)
+				MODE="${3:-}"
+				case "$MODE" in
+					auto) QM="umts|lte|gsm"; MM="3g|4g" ;;
+					4g)   QM="lte";          MM="4g" ;;
+					3g)   QM="umts";         MM="3g" ;;
+					*) echo "uso: modem band auto|4g|3g" >&2; exit 2 ;;
+				esac
+				Q=$(ls /dev/wwan0qmi* 2>/dev/null | head -1)
+				[ -n "$Q" ] || Q="qrtr://0"
+				if command -v mmcli >/dev/null 2>&1 && mmcli -m 0 --set-allowed-modes="$MM" >/dev/null 2>&1; then
+					echo "mode=$MODE (mmcli)"
+				elif command -v qmicli >/dev/null 2>&1 && timeout 10 qmicli -p -d "$Q" --nas-set-system-selection-preference="$QM" >/dev/null 2>&1; then
+					echo "mode=$MODE (qmi)"
+				else
+					echo "modem not ready" >&2; exit 1
+				fi
+				;;
+			at)
+				# Send a safe AT command to modem (/dev/wwan0at0 or mmcli --command)
+				CMD="${3:-}"
+				echo "$CMD" | grep -Eqx '[Aa][Tt][A-Za-z0-9+?=,:"*# -]{0,60}' || { echo "invalid AT command" >&2; exit 2; }
+				if [ -c /dev/wwan0at0 ]; then
+					python3 - "$CMD" <<'PY'
+import os, select, sys, time
+cmd = sys.argv[1].strip() + "\r\n"
+fd = os.open("/dev/wwan0at0", os.O_RDWR | os.O_NONBLOCK)
+try:
+    # drain stale bytes
+    while select.select([fd], [], [], 0.05)[0]:
+        if not os.read(fd, 1024): break
+    os.write(fd, cmd.encode("ascii"))
+    buf = b""
+    end = time.time() + 2.5
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.2)
+        if r:
+            chunk = os.read(fd, 4096)
+            if not chunk: break
+            buf += chunk
+            if b"\nOK\r" in buf or b"\nERROR\r" in buf or buf.strip().endswith((b"OK", b"ERROR")):
+                break
+    out = buf.decode("utf-8", "replace").replace("\r", "").strip()
+    print(out if out else "(no reply)")
+finally:
+    os.close(fd)
+PY
+				elif command -v mmcli >/dev/null 2>&1; then
+					timeout 8 mmcli -m 0 --command="$CMD" 2>&1 || true
+				else
+					echo "no AT port (/dev/wwan0at0)" >&2; exit 1
+				fi
+				;;
+			ussd)
+				CODE="${3:-}"
+				echo "$CODE" | grep -Eqx '[*#0-9]{2,20}#' || { echo "invalid USSD code" >&2; exit 2; }
+				command -v mmcli >/dev/null 2>&1 || { echo "mmcli missing" >&2; exit 1; }
+				timeout 20 mmcli -m 0 --3gpp-ussd-initiate="$CODE" 2>&1 || true
+				;;
+			*) echo "uso: modem reprobe|gps-on|band|at|ussd" >&2; exit 2 ;;
 		esac
 		;;
 	airplane)
@@ -1105,7 +1417,11 @@ PY
 		done
 		ncpu=$(ls -d $C/cpu[0-9]* 2>/dev/null | wc -l)
 		keep=" 0 "
-		if [ $npol -gt 1 ]; then
+		if [ -e /run/cheip-screen-off ]; then
+			# Deep standby battery savings: keep ONLY cpu0 online while screen is off
+			# (halves active leakage while waiting for s2idle / handling background ticks)
+			keep=" 0 "
+		elif [ $npol -gt 1 ]; then
 			for c in $(cat "$slow/related_cpus" 2>/dev/null || true); do keep="$keep$c "; done
 		else
 			i=0; while [ $i -lt $(( (ncpu + 1) / 2 )) ]; do keep="$keep$i "; i=$((i + 1)); done
@@ -1204,6 +1520,25 @@ PY
 				dev=$(basename "$(dirname "$w")")
 				if [ "${2}" = off ]; then ps=on; else ps=off; fi
 				[ "$(iw dev "$dev" get power_save 2>/dev/null | awk '{print $3}' || true)" = "$ps" ] || iw dev "$dev" set power_save "$ps" 2>/dev/null || true
+			done
+		fi
+		# Pause accelerometer polling & lock CPU to powersave while screen is off
+		# (eliminates background I2C/QMI wakeups and 2 GHz CPU spikes during standby)
+		if [ "${2}" = off ]; then
+			pkill -STOP -x iio-sensor-proxy 2>/dev/null || true
+			CURG=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true)
+			if [ -n "$CURG" ] && [ "$CURG" != powersave ]; then
+				echo "$CURG" > /run/cheip-prev-gov 2>/dev/null || true
+			fi
+			for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+				[ -w "$f" ] && echo powersave > "$f" 2>/dev/null || true
+			done
+		else
+			pkill -CONT -x iio-sensor-proxy 2>/dev/null || true
+			RESTG=$(cat /run/cheip-prev-gov 2>/dev/null || echo schedutil)
+			[ -n "$RESTG" ] || RESTG=schedutil
+			for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+				[ -w "$f" ] && echo "$RESTG" > "$f" 2>/dev/null || true
 			done
 		fi
 		# Battery Saver / Cool profile: CPU clock may rest low with screen on
@@ -1616,7 +1951,145 @@ EOF
 				PSK=$(nmcli -s -g 802-11-wireless-security.psk connection show "$CON" 2>/dev/null || true)
 				printf '%s|%s\n' "$SSID" "$PSK"
 				;;
-			*) echo "uso: net wifi-analyze|lan-scan|wifi-pass" >&2; exit 2 ;;
+			port-scan)
+				# Fast parallel TCP connect scan on top 18 LAN/server ports (< 1.5s)
+				HOST="${3:-}"
+				echo "$HOST" | grep -Eqx '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}' || { echo "invalid IPv4" >&2; exit 2; }
+				python3 - "$HOST" <<'PY'
+import concurrent.futures, socket, sys
+host = sys.argv[1]
+PORTS = [
+    (21, "FTP"), (22, "SSH"), (23, "Telnet"), (53, "DNS"), (80, "HTTP"),
+    (139, "SMB"), (443, "HTTPS"), (445, "SMB"), (554, "RTSP"), (3306, "MySQL"),
+    (3389, "RDP"), (5555, "ADB"), (5900, "VNC"), (8000, "HTTP-Alt"),
+    (8080, "HTTP-Proxy"), (8443, "HTTPS-Alt"), (8888, "Web"), (9000, "App"),
+]
+def probe(item):
+    port, name = item
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.45)
+    try:
+        if s.connect_ex((host, port)) == 0:
+            return (port, name)
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return None
+with concurrent.futures.ThreadPoolExecutor(max_workers=18) as ex:
+    found = [r for r in ex.map(probe, PORTS) if r]
+for p, n in sorted(found):
+    print(f"{p}|{n}")
+if not found:
+    print("NONE|No common TCP ports open")
+PY
+				;;
+			*) echo "uso: net wifi-analyze|lan-scan|wifi-pass|port-scan" >&2; exit 2 ;;
+		esac
+		;;
+	hotspot)
+		# Portable 4G/LTE Wi-Fi Hotspot Router via NetworkManager AP mode (wcn36xx + dnsmasq)
+		mkdir -p /var/lib/cheip
+		CON="cheip-hotspot"
+		case "${2:-}" in
+			on)
+				SSID="${3:-Cheip-TabA8}"
+				PASS="${4:-12345678}"
+				case "$SSID" in ''|*[!A-Za-z0-9._\ -]*) echo "bad ssid" >&2; exit 2 ;; esac
+				[ "${#SSID}" -le 32 ] || { echo "ssid too long" >&2; exit 2; }
+				[ "${#PASS}" -ge 8 ] && [ "${#PASS}" -le 63 ] || { echo "password must be 8-63 chars" >&2; exit 2; }
+				case "$PASS" in *[$'\r\n']*) echo "bad pass" >&2; exit 2 ;; esac
+				nmcli connection delete "$CON" >/dev/null 2>&1 || true
+				echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
+				if nmcli dev wifi hotspot ifname wlan0 con-name "$CON" ssid "$SSID" password "$PASS" >/dev/null 2>&1; then
+					printf '%s\n' "$SSID" > /var/lib/cheip/hotspot-ssid
+					HIP=$(ip -4 -o addr show dev wlan0 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)
+					printf 'on|%s|%s\n' "$SSID" "${HIP:-10.42.0.1}"
+				else
+					echo "hotspot start failed" >&2; exit 1
+				fi
+				;;
+			off)
+				nmcli connection down "$CON" >/dev/null 2>&1 || true
+				nmcli connection delete "$CON" >/dev/null 2>&1 || true
+				rm -f /var/lib/cheip/hotspot-ssid
+				echo "off"
+				;;
+			status)
+				if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$CON"; then
+					SSID=$(nmcli -g 802-11-wireless.ssid connection show "$CON" 2>/dev/null || cat /var/lib/cheip/hotspot-ssid 2>/dev/null || echo "Cheip-TabA8")
+					HIP=$(ip -4 -o addr show dev wlan0 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || echo "10.42.0.1")
+					CLIENTS=$(iw dev wlan0 station dump 2>/dev/null | grep -c '^Station ' || echo 0)
+					printf 'on|%s|%s|%s\n' "$SSID" "$HIP" "$CLIENTS"
+				else
+					echo "off"
+				fi
+				;;
+			*) echo "uso: hotspot on [ssid] [pass]|off|status" >&2; exit 2 ;;
+		esac
+		;;
+	lab)
+		# Hardware Telemetry & Safe Whitelisted Root Inspector (0 MB idle RAM)
+		case "${2:-}" in
+			telemetry)
+				GOV=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "?")
+				M0=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0)
+				M0=$((M0 / 1000))
+				ONC=$(grep -c '^1$' /sys/devices/system/cpu/cpu*/online 2>/dev/null || true)
+				[ -n "$ONC" ] && ONC=$((ONC + 1)) || ONC=$(nproc 2>/dev/null || echo 4)
+				CT=0; GT=0; BT=0
+				for z in /sys/class/thermal/thermal_zone*; do
+					[ -d "$z" ] || continue
+					zt=$(cat "$z/type" 2>/dev/null || true)
+					tv=$(cat "$z/temp" 2>/dev/null || echo 0)
+					tv=$((tv / 1000))
+					case "$zt" in
+						*cpu*) [ "$tv" -gt "$CT" ] && CT=$tv ;;
+						*gpu*) [ "$tv" -gt "$GT" ] && GT=$tv ;;
+						*bat*) BT=$tv ;;
+					esac
+				done
+				GM=0
+				for d in /sys/class/devfreq/*gpu* /sys/class/devfreq/*kgsl* /sys/class/devfreq/*adreno*; do
+					[ -r "$d/cur_freq" ] && { GM=$(( $(cat "$d/cur_freq" 2>/dev/null || echo 0) / 1000000 )); break; }
+				done
+				BV=0; BI=0; BCN=0; BCF=0; BST="?"
+				for p in /sys/class/power_supply/*; do
+					[ "$(cat "$p/type" 2>/dev/null || true)" = Battery ] || continue
+					BV=$(( $(cat "$p/voltage_now" 2>/dev/null || echo 0) / 1000 ))
+					BI=$(( $(cat "$p/current_now" 2>/dev/null || echo 0) / 1000 ))
+					BCN=$(( $(cat "$p/charge_now" 2>/dev/null || echo 0) / 1000 ))
+					BCF=$(( $(cat "$p/charge_full" 2>/dev/null || echo 0) / 1000 ))
+					BST=$(cat "$p/status" 2>/dev/null || echo "?")
+					break
+				done
+				MOD="No modem"
+				if command -v mmcli >/dev/null 2>&1; then
+					MI=$(timeout 3 mmcli -m 0 2>/dev/null || true)
+					if [ -n "$MI" ]; then
+						OP=$(echo "$MI" | sed -n 's/.*operator name: *//p' | head -n 1)
+						SQ=$(echo "$MI" | sed -n 's/.*signal quality: *//p' | head -n 1 | awk '{print $1}')
+						AT=$(echo "$MI" | sed -n 's/.*access tech: *//p' | head -n 1)
+						ST=$(echo "$MI" | sed -n 's/.*state: *//p' | head -n 1)
+						MOD="${OP:-SIM} · ${AT:-?} · ${SQ:-0%} (${ST:-?})"
+					fi
+				fi
+				printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+					"$M0" "$ONC" "$GOV" "$CT" "$GM" "$GT" "$BV" "$BI" "$BCN" "$BCF" "$BT" "$BST" "$MOD"
+				;;
+			cmd)
+				case "${3:-}" in
+					dmesg)    dmesg 2>/dev/null | tail -n 30 ;;
+					mem)      free -m 2>/dev/null; echo "--- SWAPS ---"; cat /proc/swaps 2>/dev/null ;;
+					net)      ip -br addr 2>/dev/null; echo "--- ROUTES ---"; ip route 2>/dev/null | head -n 10 ;;
+					modem)    mmcli -L 2>/dev/null; mmcli -m 0 2>/dev/null | grep -E 'manufacturer|model|state|power|access|signal|operator|imei|number' | head -n 20 ;;
+					usb)      echo "=== USB ==="; ls /sys/kernel/config/usb_gadget/cheip/configs/c.1/ 2>/dev/null; echo "=== I2C ==="; ls /dev/i2c-* 2>/dev/null; echo "=== VIDEO ==="; ls /dev/video* 2>/dev/null ;;
+					waydroid) waydroid status 2>/dev/null; echo "--- CFG ---"; grep -E 'gralloc|egl|low_ram|heap|auto_adb|multi_win' /var/lib/waydroid/waydroid.cfg 2>/dev/null ;;
+					proc)     ps -o pid,rss,comm 2>/dev/null | sort -k2 -rn | head -n 18 ;;
+					*) echo "uso: lab cmd dmesg|mem|net|modem|usb|waydroid|proc" >&2; exit 2 ;;
+				esac
+				;;
+			*) echo "uso: lab telemetry|cmd" >&2; exit 2 ;;
 		esac
 		;;
 	update-gtolte)

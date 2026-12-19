@@ -8,7 +8,7 @@
 
 use crate::controller::{self, remember, shared, toast, toast_any, ui_handle, Shared};
 use crate::{AppWindow, GadgetsG, LanHostRow, Shell, Sys, WifiScanRow};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -262,6 +262,153 @@ pub fn cpu_temp_c() -> Option<i32> {
     (max_mc > 0).then(|| max_mc / 1000)
 }
 
+/// Fast pure-sysfs hardware telemetry for the Tinkerer Lab (no fork/exec).
+/// Returns (cpu_line, gpu_line, bat_line, governor).
+pub fn read_local_telemetry() -> (String, String, String, String) {
+    let gov = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "schedutil".into());
+    let cur_khz: i64 = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let max_khz: i64 = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let mut online = 1u32;
+    for i in 1..8 {
+        if let Ok(s) = std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/online")) {
+            if s.trim() == "1" {
+                online += 1;
+            }
+        }
+    }
+    let mut cpu_t = 0i32;
+    let mut gpu_t = 0i32;
+    let mut bat_t = 0i32;
+    if let Ok(rd) = std::fs::read_dir("/sys/class/thermal") {
+        for e in rd.flatten() {
+            let p = e.path();
+            let ty = std::fs::read_to_string(p.join("type")).unwrap_or_default().to_lowercase();
+            let tv = std::fs::read_to_string(p.join("temp")).ok().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0) / 1000;
+            if ty.contains("cpu") {
+                cpu_t = cpu_t.max(tv);
+            } else if ty.contains("gpu") {
+                gpu_t = gpu_t.max(tv);
+            } else if ty.contains("bat") {
+                bat_t = tv;
+            }
+        }
+    }
+    let mut gpu_mhz = 0i64;
+    if let Ok(rd) = std::fs::read_dir("/sys/class/devfreq") {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n.contains("gpu") || n.contains("kgsl") || n.contains("adreno") {
+                if let Ok(v) = std::fs::read_to_string(e.path().join("cur_freq")).unwrap_or_default().trim().parse::<i64>() {
+                    gpu_mhz = v / 1_000_000;
+                    break;
+                }
+            }
+        }
+    }
+    let mut bat_line = "Battery sysfs unavailable".to_string();
+    if let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") {
+        for e in rd.flatten() {
+            let p = e.path();
+            if std::fs::read_to_string(p.join("type")).unwrap_or_default().trim() != "Battery" {
+                continue;
+            }
+            let mv = std::fs::read_to_string(p.join("voltage_now")).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0) / 1000;
+            let ma = std::fs::read_to_string(p.join("current_now")).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0) / 1000;
+            let chg_now = std::fs::read_to_string(p.join("charge_now")).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0) / 1000;
+            let chg_full = std::fs::read_to_string(p.join("charge_full")).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0) / 1000;
+            let st = std::fs::read_to_string(p.join("status")).unwrap_or_default().trim().to_string();
+            let mw = (mv * ma.abs()) / 1000;
+            bat_line = if chg_full > 0 {
+                format!("{:.2}V · {} mA ({:.2}W) · {chg_now}/{chg_full} mAh · {bat_t}°C ({st})", mv as f64 / 1000.0, ma, mw as f64 / 1000.0)
+            } else {
+                format!("{:.2}V · {} mA · {bat_t}°C ({st})", mv as f64 / 1000.0, ma)
+            };
+            break;
+        }
+    }
+    let cpu_line = format!("{} cores · {} / {} MHz · {}°C ({gov})", online, cur_khz / 1000, max_khz / 1000, cpu_t);
+    let gpu_line = format!("Adreno 504 · {gpu_mhz} MHz · {gpu_t}°C");
+    (cpu_line, gpu_line, bat_line, gov)
+}
+
+/// Parse `cheip-helper android status-info` output: STATE|GPU|RAMMODE|ADB|DPI|IP|PKGS
+pub fn parse_android_status(raw: &str) -> Option<(String, bool, bool, bool, i32, String, String)> {
+    let line = raw.lines().next()?.trim();
+    let p: Vec<&str> = line.split('|').collect();
+    if p.len() < 7 {
+        return None;
+    }
+    let state = match p[0] {
+        "RUNNING" => "Running",
+        "FROZEN" => "Sleeping (Frozen)",
+        "STOPPED" => "Stopped",
+        other => other,
+    }
+    .to_string();
+    let gpu = p[1] == "gpu";
+    let full_ram = p[2] == "full";
+    let adb = p[3] == "on";
+    let dpi = p[4].parse::<i32>().unwrap_or(213);
+    let ip = p[5].to_string();
+    let pkgs = p[6].to_string();
+    Some((state, gpu, full_ram, adb, dpi, ip, pkgs))
+}
+
+/// Parse `cheip-helper net port-scan` output (`PORT|SERVICE` lines) into compact display text.
+pub fn parse_port_scan(raw: &str) -> String {
+    let mut open = Vec::new();
+    for line in raw.lines() {
+        let Some((p, svc)) = line.trim().split_once('|') else { continue };
+        if p == "NONE" {
+            return svc.to_string();
+        }
+        open.push(format!("{p}/{svc}"));
+    }
+    if open.is_empty() {
+        "No common TCP ports open".into()
+    } else {
+        format!("Open ({}): {}", open.len(), open.join(" · "))
+    }
+}
+
+/// Validate a safe AT command before passing to cheip-helper.
+pub fn valid_at_cmd(cmd: &str) -> bool {
+    let s = cmd.trim();
+    s.len() >= 2
+        && s.len() <= 62
+        && s[..2].eq_ignore_ascii_case("AT")
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '?' | '=' | ',' | ':' | '"' | '*' | '#' | ' ' | '-'))
+}
+
+/// List local `.apk`, `.xapk`, and `.apks` files in ~/Downloads (for 1-tap sideloading).
+fn list_download_apks() -> Vec<SharedString> {
+    let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
+    let dl = Path::new(&home).join("Downloads");
+    let Ok(rd) = std::fs::read_dir(dl) else { return Vec::new() };
+    let mut files: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let low = name.to_lowercase();
+            if (low.ends_with(".apk") || low.ends_with(".xapk") || low.ends_with(".apks")) && e.path().is_file() {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort();
+    files.into_iter().take(20).map(SharedString::from).collect()
+}
+
 fn mirror_url_from_ip(wip: &str) -> String {
     if !wip.is_empty() {
         format!("USB: http://172.16.42.1/mirror  ·  Wi-Fi: http://{wip}/mirror")
@@ -284,15 +431,32 @@ fn refresh_stats(ui: &AppWindow) {
         return;
     }
     let w = ui.as_weak();
+    let tab = ui.global::<GadgetsG>().get_tab();
+    let live = shared().map(|s| s.borrow().live).unwrap_or(false);
     let usb_hid = ui.global::<Sys>().get_usb_hid();
     let webdrop_on = ui.global::<Sys>().get_webdrop_on();
     let mirror_on = ui.global::<Sys>().get_mirror_on();
+    let op = ui.global::<crate::Phone>().get_modem_label().to_string();
+    let net_ty = ui.global::<Sys>().get_cell_tech().to_string();
+    let sig = ui.global::<Sys>().get_cell_bars();
     crate::bg(move || {
         let hid_ready = Path::new("/dev/hidg0").exists();
         let temp = cpu_temp_c().map(|c| format!("{c}°C"));
         let ip = local_wifi_ip();
         let wurl = if webdrop_on { webdrop_url_from_ip(&ip) } else { String::new() };
         let murl = if mirror_on { mirror_url_from_ip(&ip) } else { String::new() };
+        let telem = if tab == 4 { Some(read_local_telemetry()) } else { None };
+        let apks = if tab == 3 { Some(list_download_apks()) } else { None };
+        let and_info = if tab == 3 && live {
+            crate::system::helper_out(&["android", "status-info"]).and_then(|s| parse_android_status(&s))
+        } else {
+            None
+        };
+        let hs_info = if tab == 2 && live {
+            crate::system::helper_out(&["hotspot", "status"])
+        } else {
+            None
+        };
         let pc = std::fs::read_to_string(PC_STATS_PATH)
             .ok()
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -324,7 +488,51 @@ fn refresh_stats(ui: &AppWindow) {
             if let Some(t) = temp {
                 g.set_tablet_temp(t.into());
             }
+            let ssh_line = if !ip.is_empty() {
+                format!("ssh cheip@172.16.42.1  ·  Wi-Fi: ssh cheip@{ip}")
+            } else {
+                "ssh cheip@172.16.42.1 (USB NCM)".into()
+            };
+            g.set_lab_ssh(ssh_line.into());
             g.set_tablet_ip(ip.into());
+            if let Some((c, gp, b, gov)) = telem {
+                g.set_lab_cpu(c.into());
+                g.set_lab_gpu(gp.into());
+                g.set_lab_bat(b.into());
+                g.set_lab_gov(gov.into());
+                let mline = if !op.is_empty() {
+                    format!("{op} · {} · {sig}/4 bars", if net_ty.is_empty() { "SIM" } else { &net_ty })
+                } else {
+                    "Modem standby / searching SIM".into()
+                };
+                g.set_lab_modem(mline.into());
+            }
+            if let Some(list) = apks {
+                g.set_and_apks(ModelRc::new(VecModel::from(list)));
+            }
+            if let Some((st, gpu, full_ram, adb, dpi, aip, pkgs)) = and_info {
+                g.set_and_state(st.into());
+                g.set_and_gpu(gpu);
+                g.set_and_full_ram(full_ram);
+                g.set_and_adb(adb);
+                g.set_and_dpi(dpi);
+                g.set_and_ip(aip.into());
+                g.set_and_pkgs(pkgs.into());
+            }
+            if let Some(hs) = hs_info {
+                let s = hs.trim();
+                if let Some(rest) = s.strip_prefix("on|") {
+                    let parts: Vec<&str> = rest.split('|').collect();
+                    g.set_hotspot_on(true);
+                    let ssid = parts.first().copied().unwrap_or("Cheip-TabA8");
+                    let hip = parts.get(1).copied().unwrap_or("10.42.0.1");
+                    let cli = parts.get(2).copied().unwrap_or("0");
+                    g.set_hotspot_status(format!("ON · {ssid} ({hip}) · {cli} client(s)").into());
+                } else {
+                    g.set_hotspot_on(false);
+                    g.set_hotspot_status("Off · Share tablet 4G LTE over Wi-Fi AP".into());
+                }
+            }
             if ui.global::<Sys>().get_webdrop_on() {
                 ui.global::<Sys>().set_webdrop_url(wurl.into());
             }
@@ -354,6 +562,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
         if let Some(mac) = s.store.data.prefs.get("wol_mac") {
             g.set_wol_mac(mac.clone().into());
+        }
+        if let Some(ssid) = s.store.data.prefs.get("hotspot_ssid") {
+            g.set_hotspot_ssid(ssid.clone().into());
         }
         let sysg = ui.global::<Sys>();
         sysg.set_usb_hid(Path::new("/var/lib/cheip/usb-hid").exists());
@@ -763,6 +974,400 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let Some(ui) = w.upgrade() else { return };
         controller::toggle_ereader(&ui);
     });
+
+    // ==================== PORTABLE 4G/LTE WI-FI HOTSPOT ROUTER ====================
+    let w = ui.as_weak();
+    g.on_toggle_hotspot(move |on, ssid, pass| {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        let ss = ssid.trim().to_string();
+        let pw = pass.trim().to_string();
+        if on && (ss.is_empty() || pw.len() < 8) {
+            ui.global::<GadgetsG>().set_hotspot_on(false);
+            ui.global::<GadgetsG>().set_hotspot_status("Password must be at least 8 characters".into());
+            return;
+        }
+        remember("hotspot_ssid", ss.clone());
+        ui.global::<GadgetsG>().set_hotspot_on(on);
+        if !live {
+            ui.global::<GadgetsG>().set_hotspot_status(if on { format!("ON · {ss} (10.42.0.1) demo") } else { "Off".into() }.into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_hotspot_status(if on { "Starting Wi-Fi AP hotspot…" } else { "Stopping hotspot…" }.into());
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = if on {
+                crate::system::helper_out(&["hotspot", "on", &ss, &pw])
+            } else {
+                crate::system::helper_out(&["hotspot", "off"])
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    match out {
+                        Some(s) if on && s.trim().starts_with("on|") => {
+                            g.set_hotspot_on(true);
+                            g.set_hotspot_status(format!("ON · {ss} sharing tablet 4G/internet").into());
+                            toast(&ui, &format!("Wi-Fi Hotspot '{ss}' active"));
+                        }
+                        Some(_) if !on => {
+                            g.set_hotspot_on(false);
+                            g.set_hotspot_status("Off · Share tablet 4G LTE over Wi-Fi AP".into());
+                            toast(&ui, "Wi-Fi Hotspot stopped");
+                        }
+                        _ => {
+                            g.set_hotspot_on(!on);
+                            g.set_hotspot_status("Hotspot toggle failed (check wlan0 / dnsmasq)".into());
+                            toast(&ui, "Hotspot failed");
+                        }
+                    }
+                }
+            });
+        });
+    });
+
+    // ==================== LAN TCP PORT SCANNER (MINI NMAP) ====================
+    let w = ui.as_weak();
+    g.on_run_port_scan(move |host| {
+        let Some(ui) = w.upgrade() else { return };
+        let h = host.trim().to_string();
+        if h.split('.').count() != 4 || !h.split('.').all(|o| o.parse::<u8>().is_ok()) {
+            ui.global::<GadgetsG>().set_port_result("Enter a valid IPv4 address (e.g. 192.168.1.1)".into());
+            return;
+        }
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_port_result(parse_port_scan("22|SSH\n80|HTTP\n443|HTTPS\n").into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_port_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let raw = crate::system::helper_out(&["net", "port-scan", &h]).unwrap_or_default();
+            let parsed = parse_port_scan(&raw);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_port_busy(false);
+                    g.set_port_result(parsed.into());
+                }
+            });
+        });
+    });
+
+    // ==================== CUSTOM WAYDROID ANDROID LITE STUDIO ====================
+    let w = ui.as_weak();
+    g.on_and_open(move |pkg| {
+        let Some(ui) = w.upgrade() else { return };
+        let sh = ui.global::<Shell>();
+        let sz = ui.window().size().to_logical(ui.window().scale_factor());
+        sh.invoke_open_app(pkg, sz.width / 2.0 - 28.0, sz.height / 2.0, 56.0);
+    });
+
+    let w = ui.as_weak();
+    g.on_and_gpu_set(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.global::<GadgetsG>().set_and_gpu(on);
+        ui.global::<GadgetsG>().set_and_msg(if on { "Switching to Adreno 504 Hardware GPU…" } else { "Switching to SwiftShader CPU…" }.into());
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["android", "gpu", if on { "on" } else { "off" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_and_msg(if ok {
+                        if on { "Adreno 504 GPU enabled (gbm/mesa + SkiaGL)" } else { "SwiftShader CPU enabled" }
+                    } else { "GPU switch failed" }.into());
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_ram_set(move |full| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.global::<GadgetsG>().set_and_full_ram(full);
+        ui.global::<GadgetsG>().set_and_msg(if full { "Applying 2 GB Full Heap (384m) profile…" } else { "Applying Go Lite (192m) profile…" }.into());
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["android", "ram-mode", if full { "full" } else { "lite" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    ui.global::<GadgetsG>().set_and_msg(if ok {
+                        if full { "2 GB Full Heap active (3 apps in RAM)" } else { "Go Lite active (minimum RAM)" }
+                    } else { "RAM profile update failed" }.into());
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_adb_set(move |on| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.global::<GadgetsG>().set_and_adb(on);
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["android", "adb", if on { "on" } else { "off" }]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    toast(&ui, if ok {
+                        if on { "ADB :5555 ON (adb connect 172.16.42.1:5555)" } else { "ADB over network OFF" }
+                    } else { "ADB toggle failed" });
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_dpi_set(move |dpi| {
+        let Some(ui) = w.upgrade() else { return };
+        ui.global::<GadgetsG>().set_and_dpi(dpi);
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        let ds = dpi.to_string();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["android", "dpi", &ds]);
+            toast_any(if ok { "Android DPI updated live" } else { "Start Android first to apply DPI" });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_grant_all(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_and_msg("Granted storage, media & camera perms (demo)".into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_and_msg("Granting permissions to all user APKs…".into());
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["android", "grant-all"]).unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let msg = if out.contains("granted=") {
+                        format!("Auto-permissions applied ({})", out.trim())
+                    } else {
+                        "Start Android first, then tap Grant All Perms".into()
+                    };
+                    ui.global::<GadgetsG>().set_and_msg(msg.into());
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_lite_tune(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_and_msg("Cheip Android Lite tuned (blurs off, bloat disabled)".into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_and_msg("Applying Cheip Android Lite Optimizer…".into());
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["android", "lite-tune"]).unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let msg = if !out.trim().is_empty() {
+                        out.trim().to_string()
+                    } else {
+                        "Cheip Lite applied (no blurs, SkiaGL, safe debloat, fast UI)".into()
+                    };
+                    ui.global::<GadgetsG>().set_and_msg(msg.into());
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_ctl(move |act| {
+        let Some(ui) = w.upgrade() else { return };
+        let a = act.to_string();
+        if a != "restart" && a != "stop" { return; }
+        ui.global::<GadgetsG>().set_and_msg(if a == "restart" { "Restarting Waydroid…" } else { "Stopping Waydroid to free RAM…" }.into());
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["android", &a]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    ui.global::<GadgetsG>().set_and_msg(if ok {
+                        if a == "restart" { "Waydroid restarted" } else { "Waydroid stopped (RAM reclaimed)" }
+                    } else { "Action failed" }.into());
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_and_install_apk(move |fname| {
+        let Some(ui) = w.upgrade() else { return };
+        let name = fname.trim().to_string();
+        if name.is_empty() || name.contains('/') || name.contains("..") { return; }
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_and_msg(format!("Installed {name} with auto-permissions (demo)").into());
+            return;
+        }
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let full = Path::new(&home).join("Downloads").join(&name);
+        let full_s = full.to_string_lossy().to_string();
+        ui.global::<GadgetsG>().set_and_busy(true);
+        ui.global::<GadgetsG>().set_and_msg(format!("Installing {name} (auto-granting perms)…").into());
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            #[cfg(feature = "native")]
+            {
+                crate::ctl_wl::ensure_android();
+            }
+            let ok = crate::system::helper(&["android", "install", &full_s]);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_and_busy(false);
+                    g.set_and_msg(if ok {
+                        format!("Installed {name}! Check Home or Full Android UI.")
+                    } else {
+                        format!("Failed to install {name} (ensure Android is running)")
+                    }.into());
+                    refresh_stats(&ui);
+                }
+            });
+        });
+    });
+
+    // ==================== HARDWARE & 4G LTE MODEM TINKERER LAB ====================
+    let w = ui.as_weak();
+    g.on_lab_set_gov(move |gov| {
+        let Some(ui) = w.upgrade() else { return };
+        let gv = gov.to_string();
+        ui.global::<GadgetsG>().set_lab_gov(gov);
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live { return; }
+        std::thread::spawn(move || {
+            let ok = crate::system::helper(&["governor", &gv]);
+            toast_any(if ok { "CPU governor applied" } else { "Governor change failed" });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_lab_set_band(move |idx| {
+        let Some(ui) = w.upgrade() else { return };
+        let mode = match idx {
+            1 => "4g",
+            2 => "3g",
+            _ => "auto",
+        };
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_lab_out(format!("Modem radio preference set to {mode} (demo)").into());
+            return;
+        }
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["modem", "band", mode]).unwrap_or_else(|| "Modem not ready".into());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    ui.global::<GadgetsG>().set_lab_out(out.trim().into());
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_lab_send_at(move |cmd| {
+        let Some(ui) = w.upgrade() else { return };
+        let c = cmd.trim().to_string();
+        if !valid_at_cmd(&c) {
+            ui.global::<GadgetsG>().set_lab_out("Invalid AT command (must start with AT)".into());
+            return;
+        }
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_lab_out(format!("> {c}\n+CSQ: 24,99\nOK").into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_lab_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["modem", "at", &c]).unwrap_or_else(|| "No reply from modem AT port".into());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_lab_busy(false);
+                    g.set_lab_out(format!("> {c}\n{}", out.trim()).into());
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_lab_ussd(move |code| {
+        let Some(ui) = w.upgrade() else { return };
+        let c = code.trim().to_string();
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_lab_out(format!("USSD {c}: Balance 50,000 VND (demo)").into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_lab_out(format!("Sending USSD {c}…").into());
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["modem", "ussd", &c]).unwrap_or_else(|| "USSD failed (SIM not registered)".into());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    ui.global::<GadgetsG>().set_lab_out(out.trim().into());
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_lab_run(move |preset| {
+        let Some(ui) = w.upgrade() else { return };
+        let p = preset.to_string();
+        let live = shared().map(|s| s.borrow().live).unwrap_or(false);
+        if !live {
+            ui.global::<GadgetsG>().set_lab_out(format!("$ lab {p}\n(demo hardware output)").into());
+            return;
+        }
+        ui.global::<GadgetsG>().set_lab_busy(true);
+        let w2 = ui.as_weak();
+        std::thread::spawn(move || {
+            let out = crate::system::helper_out(&["lab", "cmd", &p]).unwrap_or_else(|| "No output".into());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = w2.upgrade() {
+                    let g = ui.global::<GadgetsG>();
+                    g.set_lab_busy(false);
+                    g.set_lab_out(out.trim().into());
+                }
+            });
+        });
+    });
+
+    let w = ui.as_weak();
+    g.on_lab_copy_out(move || {
+        let Some(ui) = w.upgrade() else { return };
+        let txt = ui.global::<GadgetsG>().get_lab_out().to_string();
+        if !txt.is_empty() {
+            controller::clip_copied(&txt);
+            toast(&ui, "Lab output copied");
+        }
+    });
 }
 
 #[cfg(test)]
@@ -793,5 +1398,22 @@ mod tests {
         assert_eq!(hid_macro_code("copy"), Some((0x01, 0x06)));
         assert_eq!(hid_macro_code("lock"), Some((0x08, 0x0f)));
         assert_eq!(hid_macro_code("unknown"), None);
+    }
+
+    #[test]
+    fn android_status_and_port_scan_parsers() {
+        let st = parse_android_status("RUNNING|gpu|full|on|180|192.168.240.112|4").unwrap();
+        assert_eq!(st.0, "Running");
+        assert!(st.1);
+        assert!(st.2);
+        assert!(st.3);
+        assert_eq!(st.4, 180);
+        assert_eq!(st.5, "192.168.240.112");
+        assert_eq!(st.6, "4");
+        let ps = parse_port_scan("22|SSH\n8080|HTTP-Proxy\n");
+        assert!(ps.contains("22/SSH") && ps.contains("8080/HTTP-Proxy"));
+        assert!(valid_at_cmd("AT+CSQ"));
+        assert!(valid_at_cmd("ATI"));
+        assert!(!valid_at_cmd("rm -rf /"));
     }
 }

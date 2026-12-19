@@ -1360,7 +1360,8 @@ export struct LanHostRow {
 }
 
 // Gadgets & PC Companion Hub: USB HID Macro Deck/Touchpad, Web File Drop,
-// PC Sensor Panel & Media Remote, Home Network Diagnostics, StandBy & E-Reader
+// PC Sensor Panel & Media Remote, Home Network Diagnostics + 4G Hotspot + Port Scan,
+// Custom Waydroid Android Lite Control Center, Hardware & Modem Tinkerer Lab
 export global GadgetsG {
     in-out property <int> tab: 0;
     in-out property <int> hid-sub: 0;
@@ -1386,6 +1387,37 @@ export global GadgetsG {
     in property <string> wifi-pass-info: "";
     in property <string> tablet-temp: "--";
     in property <string> tablet-ip: "";
+    // Portable 4G/LTE Wi-Fi Hotspot Router
+    in-out property <bool> hotspot-on: false;
+    in-out property <string> hotspot-ssid: "Cheip-TabA8";
+    in-out property <string> hotspot-pass: "12345678";
+    in property <string> hotspot-status: "Share tablet 4G LTE over Wi-Fi AP";
+    // LAN TCP Port Scanner
+    in-out property <string> port-host: "192.168.1.1";
+    in property <string> port-result: "";
+    in property <bool> port-busy: false;
+    // Custom Waydroid Android Lite Control Center
+    in property <string> and-state: "Stopped";
+    in-out property <bool> and-gpu: true;
+    in-out property <bool> and-full-ram: true;
+    in-out property <bool> and-adb: false;
+    in-out property <int> and-dpi: 213;
+    in property <string> and-ip: "";
+    in property <string> and-pkgs: "0";
+    in property <string> and-msg: "";
+    in property <bool> and-busy: false;
+    in property <[string]> and-apks;
+    // Tinkerer Hardware & LTE Modem Lab
+    in property <string> lab-cpu: "--";
+    in property <string> lab-gpu: "--";
+    in property <string> lab-bat: "--";
+    in property <string> lab-gov: "schedutil";
+    in property <string> lab-ssh: "ssh cheip@172.16.42.1";
+    in property <string> lab-modem: "--";
+    in-out property <string> lab-at-cmd: "AT+CSQ";
+    in-out property <int> lab-band: 0;
+    in property <string> lab-out: "";
+    in property <bool> lab-busy: false;
     callback toggle-hid(bool);
     callback hid-macro(string);
     callback hid-mouse-move(int, int);
@@ -1405,4 +1437,21 @@ export global GadgetsG {
     callback show-wifi-pass();
     callback open-terminal();
     callback toggle-ereader();
+    callback toggle-hotspot(bool, string, string);
+    callback run-port-scan(string);
+    callback and-open(string);
+    callback and-gpu-set(bool);
+    callback and-ram-set(bool);
+    callback and-adb-set(bool);
+    callback and-dpi-set(int);
+    callback and-grant-all();
+    callback and-lite-tune();
+    callback and-ctl(string);
+    callback and-install-apk(string);
+    callback lab-set-gov(string);
+    callback lab-set-band(int);
+    callback lab-send-at(string);
+    callback lab-ussd(string);
+    callback lab-run(string);
+    callback lab-copy-out();
 }

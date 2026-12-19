@@ -22,21 +22,27 @@ pub fn available() -> bool {
     Path::new(HELPER).exists()
 }
 /// Screen off and nothing happening for this long before sleeping
-const QUIET_SECS: u64 = 30;
+const QUIET_SECS: u64 = 20;
 /// When Double-Tap to Wake is enabled, keep the touch controller responsive
-/// for 5 minutes before entering deep s2idle (hardware touch has no wakeup IRQ)
-const QUIET_SECS_DT2W: u64 = 300;
+/// for 2 minutes before entering deep s2idle (hardware touch has no wakeup IRQ)
+const QUIET_SECS_DT2W: u64 = 120;
+/// After a non-user wakeup (RTC / modem / battery IRQ while screen stays off),
+/// return to deep s2idle quickly instead of burning minutes awake.
+const QUIET_SECS_RESLEEP: u64 = 10;
 /// Awake again this long before something is due
 const MARGIN_SECS: i64 = 30;
 /// Not worth sleeping for less
 const MIN_SECS: i64 = 60;
-/// Never longer than this in one go (the battery level gets looked at)
-const MAX_SECS: i64 = 3600;
+/// Never longer than this in one go (3 hours cuts unnecessary SoC wakes 3x;
+/// alarms and calendar reminders still wake on time via due_in()).
+const MAX_SECS: i64 = 10800;
 
 /// The helper is running
 static ASLEEP: AtomicBool = AtomicBool::new(false);
 /// The helper came back: count the quiet time again from now
 static CAME_BACK: AtomicBool = AtomicBool::new(false);
+/// True while screen remained off after returning from s2idle (fast re-sleep path)
+static RESLEEP_FAST: AtomicBool = AtomicBool::new(false);
 
 /// Something of the shell's that sleep would stop
 fn busy(ui: &AppWindow, st: &Shared) -> bool {
@@ -90,13 +96,20 @@ pub fn timer(ui: &AppWindow, st: &Shared) -> slint::Timer {
         }
         if busy(&ui, &st) {
             quiet.set(None);
+            RESLEEP_FAST.store(false, Ordering::Relaxed);
             return;
         }
         let now = crate::keys::mono_secs();
         let since = quiet.get().unwrap_or(now);
         quiet.set(Some(since));
         let last = crate::keys::LAST_ACTIVITY.load(Ordering::Relaxed);
-        let wait_secs = if ui.global::<Sys>().get_double_tap_wake() { QUIET_SECS_DT2W } else { QUIET_SECS };
+        let wait_secs = if RESLEEP_FAST.load(Ordering::Relaxed) && last <= since {
+            QUIET_SECS_RESLEEP
+        } else if ui.global::<Sys>().get_double_tap_wake() {
+            QUIET_SECS_DT2W
+        } else {
+            QUIET_SECS
+        };
         if now.saturating_sub(since.max(last)) < wait_secs {
             return;
         }
@@ -107,7 +120,8 @@ pub fn timer(ui: &AppWindow, st: &Shared) -> slint::Timer {
         };
         ASLEEP.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
-            crate::system::helper(&["sleep", &secs.to_string()]);
+            let ok = crate::system::helper(&["sleep", &secs.to_string()]);
+            RESLEEP_FAST.store(ok, Ordering::Relaxed);
             CAME_BACK.store(true, Ordering::SeqCst);
             ASLEEP.store(false, Ordering::SeqCst);
         });

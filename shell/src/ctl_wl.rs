@@ -277,13 +277,23 @@ fn android_launch(socket: String, pkg: String) {
             if opened {
                 return;
             }
-            let _ = std::process::Command::new("waydroid")
-                .args(["app", "launch", &pkg])
-                .env("WAYLAND_DISPLAY", &socket)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
+            if pkg == "waydroid.fullui" {
+                let _ = std::process::Command::new("waydroid")
+                    .arg("show-full-ui")
+                    .env("WAYLAND_DISPLAY", &socket)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            } else {
+                let _ = std::process::Command::new("waydroid")
+                    .args(["app", "launch", &pkg])
+                    .env("WAYLAND_DISPLAY", &socket)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
             std::thread::sleep(std::time::Duration::from_secs(12));
         }
     });
@@ -423,12 +433,22 @@ fn handle_window_id(ui: &AppWindow, id: u32, app_id: &str, is_open: bool) {
             .iter()
             .find(|(_, _, a)| lower.contains(a))
             .map(|(s, _, _)| s.to_string())
+            .or_else(|| if lower == "waydroid" { Some("waydroid.fullui".to_string()) } else { None })
             .or_else(|| lower.strip_prefix("waydroid.").map(|p| p.to_string()))
             .or_else(|| crate::linux_apps::matches_app_id(&lower))
             // a window with no app_id while the browser was started
             // in the background is the browser, not the app being
             // opened (0.5.6: K-9 Mail showed the browser)
             .or_else(|| if is_open && lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
+            .or_else(|| {
+                if w.pending.as_deref() == Some("waydroid.fullui")
+                    && (lower.starts_with("waydroid") || lower.contains("launcher") || lower.is_empty())
+                {
+                    Some("waydroid.fullui".to_string())
+                } else {
+                    None
+                }
+            })
             .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
         if let Some(app) = app {
             if !w.windows.contains_key(&app) {
@@ -740,7 +760,11 @@ pub fn open(ui: &AppWindow, app: &str, android: bool) {
         std::thread::spawn(|| android_freeze(false));
     }
     if android {
-        let others = crate::controller::other_android_apps(app);
+        // On 1 GB phones (Lumia), only 1 Android app runs at a time.
+        // On >= 1.4 GB RAM tablets (SM-T295 = 2 GB), keep up to 3 recent Android apps
+        // alive simultaneously so switching between apps is instant instead of reloading.
+        let keep_n = if mem_total_mb() >= 1400 { 2 } else { 0 };
+        let others: Vec<String> = crate::controller::other_android_apps(app).into_iter().skip(keep_n).collect();
         if !others.is_empty() {
             for o in &others {
                 crate::ctl_mem::mark_killed(o);
@@ -784,9 +808,9 @@ pub fn open(ui: &AppWindow, app: &str, android: bool) {
             send(ToWl::Show(None));
             if android {
                 WAITING.set(Some(app.to_string()));
-                // the browser in the background holds 400 MB of the 738:
-                // closed (its tabs are saved) so Android has room to start
-                if !android_session() {
+                // On 1 GB phones, close the background browser so Android has room to start.
+                // On 2 GB+ tablets (SM-T295), keep the browser unless free RAM is genuinely low.
+                if !android_session() && (mem_total_mb() < 1400 || mem_available_mb() < 450) {
                     kill_app("browser");
                 }
                 android_launch(socket, app.to_string());
@@ -1006,6 +1030,14 @@ fn gpu_pressure_free(free_mb: u64) {
 
 /// Desktop apps started by the shell: (app, pid)
 static PIDS: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn mem_total_mb() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|m| m.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()))
+        .map(|kb| kb / 1024)
+        .unwrap_or(1024)
+}
 
 fn mem_available_mb() -> u64 {
     std::fs::read_to_string("/proc/meminfo")

@@ -1812,21 +1812,46 @@ pub fn install_apk(path: &Path) -> Result<(), String> {
             return Err("Android didn't start in time. Open Settings > Android apps and try again.".into());
         }
     }
-    let out = Command::new("waydroid").args(["app", "install"]).arg(path).output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        // its home icon: the .desktop file Waydroid writes a moment later
-        if let (Some(home), Some(pkg)) = (std::env::var_os("HOME"), crate::apk::read(path).ok().map(|i| i.package)) {
-            let f = Path::new(&home).join(format!(".local/share/applications/waydroid.{pkg}.desktop"));
-            for _ in 0..30 {
+    // Prefer direct cheip-helper install (handles unfreeze + `-g` auto-permissions + .xapk/.apks
+    // split bundles cleanly without relying on waydroidplatform binder timeouts), falling back
+    // to `waydroid app install` for paths outside ~/Downloads and ~/.cache.
+    let path_str = path.to_string_lossy().to_string();
+    let helper_ok = helper(&["android", "install", &path_str]);
+    let ok = if helper_ok {
+        true
+    } else {
+        let out = Command::new("waydroid").args(["app", "install"]).arg(path).output().map_err(|e| e.to_string())?;
+        if out.status.success() {
+            true
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() { "Installation failed.".into() } else { err });
+        }
+    };
+    if ok {
+        // its home icon: the .desktop file Waydroid writes a moment later; create a fallback
+        // entry if direct pm install succeeded without waydroidplatform generating one.
+        if let (Some(home), Ok(info)) = (std::env::var_os("HOME"), crate::apk::read(path)) {
+            let pkg = info.package;
+            let apps_dir = Path::new(&home).join(".local/share/applications");
+            let f = apps_dir.join(format!("waydroid.{pkg}.desktop"));
+            for _ in 0..10 {
                 if f.exists() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
+            if !f.exists() && !pkg.is_empty() {
+                let _ = fs::create_dir_all(&apps_dir);
+                let label = if info.label.is_empty() { pkg.clone() } else { info.label };
+                let entry = format!(
+                    "[Desktop Entry]\nType=Application\nName={label}\nExec=waydroid app launch {pkg}\nCategories=X-WayDroid-App;\nX-Purism-FormFactor=Workstation;Mobile;\n"
+                );
+                let _ = fs::write(&f, entry);
+            }
         }
         Ok(())
     } else {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() { "Installation failed.".into() } else { err })
+        Err("Installation failed.".into())
     }
 }

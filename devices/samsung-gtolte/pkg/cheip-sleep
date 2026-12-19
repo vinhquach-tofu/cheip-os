@@ -86,6 +86,14 @@ fi
 if [ -n "$count" ]; then
 	echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm" 2>/dev/null || true; no "a wake-up event just came"; }
 fi
+# Prepare deepest possible s2idle power collapse (stock-Android standby level):
+# ensure Wi-Fi power save is on, pause accelerometer polling, and allow runtime PM on I2C/GPU/SoC buses.
+command -v iw >/dev/null 2>&1 && iw dev wlan0 set power_save on 2>/dev/null || true
+pkill -STOP -x iio-sensor-proxy 2>/dev/null || true
+for p in /sys/bus/i2c/devices/*/power/control /sys/devices/platform/soc@0/*gpu*/power/control /sys/devices/platform/soc@0/*video*/power/control /sys/devices/platform/soc@0/*cam*/power/control; do
+	[ -w "$p" ] && echo auto > "$p" 2>/dev/null || true
+done
+
 rm -f /run/cheip-sleep-why /run/cheip-wake-now
 before=$(cat "$RTC/since_epoch" 2>/dev/null || echo 0)
 pwr_before=$(pwr_irqs)

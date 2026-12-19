@@ -3749,7 +3749,13 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             ui.global::<Shell>().invoke_open_app("browser".into(), x, y, size);
             return;
         }
-        let Some((_, name, android, icon)) = catalog().into_iter().find(|(a, _, _, _)| a == id.as_str()) else { return };
+        let found = catalog().into_iter().find(|(a, _, _, _)| a == id.as_str()).or_else(|| match id.as_str() {
+            "waydroid.fullui" => Some(("waydroid.fullui".into(), "Android Desktop".into(), true, None)),
+            "com.android.settings" => Some(("com.android.settings".into(), "Android Settings".into(), true, None)),
+            "com.android.documentsui" | "com.google.android.documentsui" => Some((id.to_string(), "Android Files".into(), true, None)),
+            _ => None,
+        });
+        let Some((_, name, android, icon)) = found else { return };
         // the app's own icon on its splash (Android: from the APK)
         match icon.as_deref().and_then(|p| Image::load_from_path(p).ok()) {
             Some(img) => {
