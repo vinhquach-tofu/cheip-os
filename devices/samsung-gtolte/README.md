@@ -2,7 +2,7 @@
 
 Cheip OS port for the **Samsung Galaxy Tab A 8.0 (2019) LTE** (`SM-T295`, Wingtech `P81081`, Qualcomm Snapdragon 429 / `SDM429`, Adreno 504 GPU, 2 GB RAM, 32 GB eMMC).
 
-Downloads: **[`gtolte-dev` GitHub Release](https://github.com/vinhquach-tofu/cheip-os/releases/tag/gtolte-dev)**
+Downloads: **[`gtolte-dev` GitHub Release](https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/tag/gtolte-dev)**
 
 ## Credits & Upstream Base
 

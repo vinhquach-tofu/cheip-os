@@ -2205,10 +2205,10 @@ PY
 		echo "$OUT"
 		;;
 	update-gtolte)
-		# 1-tap OTA update directly from vinhquach-tofu/cheip-os GitHub Release (gtolte-dev)
+		# 1-tap OTA update directly from vinhquach-tofu/cheip-os-sm-t295 GitHub Release (gtolte-dev)
 		P=/run/cheip-update-progress
 		L=/var/log/cheip-update.txt
-		BASE="https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev"
+		BASE="https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/download/gtolte-dev"
 		echo "0/100" > "$P"
 		echo "== $(date) gtolte-dev OTA" >> "$L"
 		mkdir -p /var/lib/cheip

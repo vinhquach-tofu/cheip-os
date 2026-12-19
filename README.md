@@ -2,26 +2,26 @@
   <img src="docs/banner.jpg" alt="Cheip OS for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295 / samsung-gtolte)" width="100%">
 </p>
 
-<h1 align="center">Cheip OS — Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)</h1>
+<h1 align="center">Cheip OS for Samsung Galaxy Tab A 8.0 (2019) LTE (SM-T295)</h1>
 
 <p align="center">
-  <b>Mainline Linux 7.2.8 · Adreno 504 Skia 60 FPS · Zero-Bloat Super-Gadget Tablet OS</b><br>
-  Maintained fork of <a href="https://github.com/cheipstudio-cmyk/cheip-os">cheipstudio-cmyk/cheip-os</a> tailored specifically for <code>samsung-gtolte</code> (SM-T295 / Qualcomm SDM429).
+  <b>Mainline Linux 7.2.8 · Adreno 504 Skia 60 FPS · AOD Studio · Overclock · Full Vietnamese &amp; Multi-Lang Keyboard · PC 60 FPS Monitor</b><br>
+  Dedicated <code>samsung-gtolte</code> (SM-T295 / Qualcomm SDM429) edition built on <a href="https://github.com/cheipstudio-cmyk/cheip-os">cheipstudio-cmyk/cheip-os</a>.
 </p>
 
 <p align="center">
-  <a href="https://github.com/vinhquach-tofu/cheip-os/releases/tag/gtolte-dev"><img src="https://img.shields.io/badge/Download-gtolte--dev%20Release-1f6feb?style=for-the-badge&logo=github" alt="Download SM-T295 Release"></a>
-  <a href="#installation-guide-sm-t295"><img src="https://img.shields.io/badge/Install-Step%20by%20Step%20Guide-2ea043?style=for-the-badge" alt="Installation Guide"></a>
-  <a href="devices/samsung-gtolte/README.md"><img src="https://img.shields.io/badge/Device-samsung--gtolte-8957e5?style=for-the-badge" alt="Device Notes"></a>
+  <a href="https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/tag/gtolte-dev"><img src="https://img.shields.io/badge/Download-All--in--One%20ROM%20ZIP-1f6feb?style=for-the-badge&logo=github" alt="Download SM-T295 All-in-One ZIP"></a>
+  <a href="#installation-guide-sm-t295"><img src="https://img.shields.io/badge/Install-TWRP%20%26%201--Click%20PC-2ea043?style=for-the-badge" alt="Installation Guide"></a>
+  <a href="devices/samsung-gtolte/README.md"><img src="https://img.shields.io/badge/Hardware-ILI9881C%20%7C%20JD9367-8957e5?style=for-the-badge" alt="Hardware Variants"></a>
 </p>
 
 ---
 
-## Why This Fork?
+## Overview / Giới thiệu
 
-Turn an aging 2019 **Samsung Galaxy Tab A 8.0 LTE (SM-T295, Snapdragon 429, 2 GB RAM)** into a silky-smooth **60 FPS mainline Linux tablet & PC companion** — running at ~180 MB idle RAM with modern GPU rendering, Android app support via Waydroid, and a built-in zero-bloat **Gadgets & PC Tools** suite.
+Turn your **Samsung Galaxy Tab A 8.0 (2019) LTE (`SM-T295`, Snapdragon 429, Adreno 504, 2 GB RAM)** into a genuinely fast, zero-bloat **60 FPS mainline Linux tablet & PC companion** — complete with **1-file All-in-One ZIP releases** (TWRP & 1-Click PC), **1-tap Wi-Fi OTA updates**, full **Vietnamese (`Tiếng Việt`) + 10 world languages**, **AOD Studio**, **Hardware CPU/GPU Overclock Lock**, and **60 FPS USB/LAN PC Secondary Display**.
 
-Built on top of the awesome [Cheip OS](https://github.com/cheipstudio-cmyk/cheip-os) shell & postmarketOS base by [Cheip Studio](https://cheipstudio.org), with dedicated SM-T295 kernel, display, audio, camera, USB gadget, and 60 FPS UX enhancements.
+Built on top of [Cheip OS](https://github.com/cheipstudio-cmyk/cheip-os) & postmarketOS, with custom SM-T295 Linux 7.2.8 kernel patches, SoftISP camera color calibration, cellular modem/voice support, and deep Adreno 504 60 FPS optimization.
 
 ---
 
@@ -29,156 +29,105 @@ Built on top of the awesome [Cheip OS](https://github.com/cheipstudio-cmyk/cheip
 
 | Component | Status | Notes |
 |---|---|---|
-| **Kernel** | Working | Mainline **Linux 7.2.8** (`arm64`, Cortex-A53 tuned, `zram` + thermal profiles) |
-| **Display & GPU** | Working | Both **ILI9881C-LD** and **JD9367-TXD** panels (`800×1280` @ **60 FPS** via Adreno 504 + Skia GLES) |
-| **Touchscreen** | Working | Full multi-touch, double-tap sleep/wake, 3-finger swipe-down screenshot, Touch Lock |
-| **Wi-Fi (2.4 / 5 GHz)** | Working | `wcn36xx` with firmware auto-extraction + automatic NTP clock sync on connect |
-| **Bluetooth** | Working | `BT_BREDR`, `RFCOMM`, `HIDP` enabled for audio & keyboards |
-| **Audio (Speakers & Jack)** | Working | ALSA UCM2 routing, Bluetooth auto-switch |
-| **Cameras (Rear 8 MP + Front 2 MP)** | Working | Rear SK Hynix `HI-846` + `DW9714` VCM autofocus (`GC8034` DTB also included) & Front `GC2375H` |
+| **Kernel** | Working | Mainline **Linux 7.2.8** (`arm64`, Cortex-A53 tuned, `zram`, CPU/GPU overclock & thermal profiles) |
+| **Display & GPU** | Working | Both **ILI9881C-LD** (default) and **JD9367-TXD** (`800×1280` @ **60 FPS** via Adreno 504 + Skia GLES) |
+| **Touchscreen** | Working | Multi-touch, zero-black-flash double-tap wake/sleep, 3-finger screenshot, Touch Lock |
+| **SIM / Cellular LTE** | Working | SIM detection, signal bars on status bar, voice calls (`VoiceMMode1`), SMS, USSD (`*101#`) |
+| **Wi-Fi (2.4 / 5 GHz)** | Working | `wcn36xx` with auto firmware extraction + automatic NTP clock sync on connect |
+| **Bluetooth** | Working | `BT_BREDR`, `RFCOMM`, `HIDP` enabled for audio & input devices |
+| **Audio (Speakers & Jack)** | Working | ALSA UCM2 routing, cellular voice DAI (`VoiceMMode1`), Bluetooth auto-switch |
+| **Cameras (Rear 8 MP + Front 2 MP)** | Working | Rear `HI-846` + `DW9714` autofocus (`GC8034` DTB included) & Front `GC2375H` (SoftISP color YAML + Venus H.264 video) |
 | **Sensors** | Working | Accelerometer auto-rotate + smart corner rotate button, `qcom-smgr-prox` Pocket Mode |
-| **Battery & Charging** | Working | `pmi632-charger` percentage + voltage smoothing + **80% / 85% Battery Charge Limit** |
-| **USB Gadget (ConfigFS)** | Working | USB NCM SSH (`172.16.42.1`), single-drive MTP File Transfer, **USB HID Keyboard/Mouse/Macro Deck** (`CONFIG_USB_CONFIGFS_F_HID=y`), USB Wi-Fi Tethering, `CONFIG_USB_CONFIGFS_F_UVC=m` ready |
-| **Video Codec** | Working | Qualcomm **Venus** hardware H.264 (`/dev/video7`) for lightweight Screen Recording |
-| **Android Apps (Waydroid)** | Working | Optional on-demand container with **Auto-Hibernate** (reclaims RAM back to ~180 MB when idle) |
+| **Battery & Charging** | Working | Hardware `pmi632` fuel gauge + honest health readout + **80% / 85% Battery Charge Limit** |
+| **USB Gadget (ConfigFS)** | Working | USB NCM SSH (`172.16.42.1`), single-drive MTP File Transfer, **USB HID Keyboard/Mouse/Macro Deck**, USB Tethering, UVC ready |
+| **Video Codec** | Working | Qualcomm **Venus** hardware H.264 (`/dev/video7`) for 60 FPS PC Display & smooth Video/Screen Recording |
+| **Web Browsers** | Working | **Firefox**, **Chromium**, and **GNOME Web (Epiphany)** supported directly from Store/Home |
+| **Android Apps (Waydroid)** | Optional | On-demand container with **Auto-Hibernate** (can be removed completely for pure lightweight Linux) |
 
 ---
 
-## SM-T295 Super-Tablet & PC Companion Features (~0 MB Idle RAM)
+## What's New & Flagship Tablet Features (Zero-Bloat 60 FPS)
 
-All additions run on-demand or event-driven with zero resident background bloat:
-
-- **60 FPS Deep Performance Tuning**: Async background `Store::save()` & coalesced backlight writer, non-overlapping Quick Settings brightness slider, two-stage Quick Settings swipe-up (collapses tiles before closing shade), **3 Performance Profiles** (`Cool` / `Balanced` / `60 FPS Performance`), and **1-tap Clean RAM / Cool Down**.
-- **Phone-Like Daily Conveniences**:
-  - **Battery Charge Limit** (80% / 85% / Off) using SM-T295 `pmi632-charger` sysfs.
-  - **Built-in Vietnamese Telex** toggle directly on the virtual keyboard bar (`VI` / `EN`) and Settings.
-  - **1-Tap Screenshot** tile + **3-Finger Swipe-Down** gesture.
-  - **Hardware Screen Recorder** (Qualcomm Venus H.264 `/dev/video7` with clean fallback) saving to `~/Movies/`.
-  - **Status Bar Horizontal Brightness Swipe** + smooth Quick Settings slider.
-  - **Smart Floating Rotation Button** when Auto-Rotate is off.
-  - **Smart Pocket Mode** (`qcom-smgr-prox` proximity check prevents accidental double-tap wake).
-  - **Hold Volume Up/Down** while screen is off to skip music tracks.
-  - **Touch Lock** for videos (unlock via `Vol+` + `Vol−`, Power key, or hold badge).
-  - **Caffeine**, **Reading / Grayscale Mode**, **E-Reader Mode** (Grayscale + Caffeine + Rotate Lock + Volume-key page turn), **Sleep Timer** (15/30/45/60 min), **Bedtime Routine** (23:00–07:00), **Auto NTP Clock Sync**, **Zero-RAM `/etc/hosts` Ad Blocker**, and **Floating Mini Calculator / Quick Note**.
-  - **StandBy Desk Clock & Digital Photo Frame** when charging in landscape.
-  - **1-Tap Wi-Fi OTA Updates** straight from this fork's `gtolte-dev` GitHub Release.
-- **Built-in Gadgets & PC Tools Hub** (`Gadgets` app):
-  - **USB HID Macro Deck, Numpad & Touchpad**: Plug into any Windows/Linux/macOS PC over USB — zero PC driver needed!
-  - **Wi-Fi Web File Drop**: 1-tap local AirDrop-style upload/download & clipboard web page on `:8080` (0 MB RAM when stopped).
-  - **PC Sensor Panel & PC Media Remote** + **Secondary Monitor Client Launcher**.
-  - **Legitimate Home Network Toolkit**: Wi-Fi Channel & Signal Analyzer (`2.4/5 GHz`, dBm), Home LAN Device Scanner, Ping, **1-Tap Wake-on-LAN** to wake your PC, and Saved Wi-Fi password viewer.
+- **Deep 60 FPS Optimization**: Lazy-mounted Settings subpages, flat zero-FBO-blur mode on Adreno 504, zero-black-flash double-tap wake (~45 ms frame-synced backlight), async `Store::save()`, and throttled background polling.
+- **Always-On Display Studio (Top-Level Settings Page)**:
+  - Mathematically centered in both **Portrait & Landscape** with live preview.
+  - **4 Clock Styles**: Classic Digital, **Stacked Bold (Pixel / One UI)**, **Minimal Analog**, and **Desk Stand Neon** with live battery bar.
+  - **5 Accent Colors**, **3 Display Modes** (`Tap to show 10s` / `Always while charging` / `Always on`), **Interactive Now-Playing Media Controls directly on AOD**, weather & 3G/4G badge, Smart Pocket Mode, plus StandBy Desk Clock & Photo Frame.
+- **Visual Photo Gallery Wallpaper Picker**: Pick custom **Home** and **Lock screen** wallpapers from a clean **Photo Thumbnail Grid** (`Pictures`, `Downloads`, `DCIM`) — no raw filename lists!
+- **Full Vietnamese (`Tiếng Việt`, 900+ strings) + 10 World Languages**: Instant in-place language switching (`Settings → System → Languages`) with zero CJK tofu-box glitches.
+- **Gboard-Style Multi-Language Keyboard (9 Language Packs)**: English, **Tiếng Việt (Telex)**, **Tiếng Việt (VNI)**, Français (AZERTY), Deutsch (QWERTZ), Español, Русский, Japanese (Romaji → Hiragana), Korean (2-Beolsik Hangul) — with Globe button, Spacebar swipe switching, and smart auto-sync with system language.
+- **Samsung One UI-Style Edge Quick Panel & Live Performance HUD**:
+  - Subtle side grab handle opening 6 quick apps (`Firefox`, `Chrome`, `Files`, `Camera`, `Terminal`, `Gadgets`) & 6 instant actions (`Screenshot`, `Record`, `Rotate`, `Torch`, `Perf HUD`, `RAM Boost`).
+  - Optional click-through **Live Performance HUD (`60 FPS · °C · RAM · Battery`)** in the top corner.
+- **Full Android-Style Developer Options + Hardware CPU/GPU Overclock Lock**:
+  - **5 Real Hardware Overclock / Lock Modes (`cheip-helper oc`)**: `Balanced`, **`Smooth 60 FPS Lock`** (locks Adreno 504 min `216 MHz` to eliminate `19.2 MHz` wake stutter!), **`Turbo Overclock Lock`** (`CPU 2.02 GHz + GPU 320 MHz`), **`Extreme Gaming Max`** (all-core `2.02 GHz + GPU 320 MHz` + cache flush + 2 MB eMMC read-ahead), and `Cool Battery`.
+  - Complete 8-section Android Developer suite: live RAM & **ZRAM Swap tuner (`512–2048 MB`)**, **Take Bug Report** (`~/Downloads`), USB & **Wireless Wi-Fi SSH IP**, Private DNS AdBlocker, **Show Layout Bounds**, Window/Transition Animation Scale (`0x–2x`), Smallest Width DPI, Simulate Color Space, Force Dark, Background Process Limit, Linux Terminal, and Reboot to Fastboot (`lk2nd`) / Recovery (`TWRP`).
+- **Full Android-Style Accessibility (18 Real Controls)**: Font scale (`85%–130%`), Bold text, **Extra Dim** night veil, High-Contrast AMOLED Black, Monochrome color correction, Remove animations, 3-button nav, double-tap & 3-finger gestures, haptic toggles, volume-key track skip.
+- **PC Secondary Monitor (`PC → Tab 60 FPS`) & Remote Tab (`Tab → PC` on `:8081`)**:
+  - Hardware-decoded Venus H.264 60 FPS secondary display over USB/LAN + live browser screen mirror & touch/keyboard remote on `:8081` with 1-click Windows/Linux companion installer hub (`:8081/pc`).
+  - Plus **USB HID Macro Deck / Touchpad**, **Wi-Fi Web File Drop (`:8080`)**, **Built-in Linux Terminal**, Wi-Fi Analyzer, LAN Scanner, and Wake-on-LAN.
 
 ---
 
-## Downloads
+## Downloads — 100% Self-Contained All-in-One Builds
 
-All prebuilt binaries, kernels, scripts, and flashable SM-T295 images are published automatically by GitHub Actions to:
+Every release in **[`gtolte-dev`](https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/tag/gtolte-dev)** is **automatically rebuilt with the latest Kernel 7.2.8 + 60 FPS Skia Shell + System Scripts + Camera Calibration baked inside** — you can skip all older releases and download **ONE single ZIP**:
 
-**[Releases -> `gtolte-dev`](https://github.com/vinhquach-tofu/cheip-os/releases/tag/gtolte-dev)**
-
-| File in `gtolte-dev` | Purpose |
+| File in `gtolte-dev` | Recommended For |
 |---|---|
-| `cheip-gtolte-cache.simg.xz` | `/boot` partition image (Linux 7.2.8 + initramfs + `extlinux.conf` for both panels) |
-| `cheip-gtolte-userdata.simg.xz` | Full Cheip OS rootfs sparse image for `fastboot flash userdata` |
-| `cheip-gtolte-temp-debug-<panel>.img` | Optional RAM-only test boot image (does not touch eMMC; telnet at `172.16.42.1`) |
-| `cheip-shell-aarch64-skia` | Latest 60 FPS Skia GPU shell binary (also used by 1-tap Wi-Fi OTA) |
-| `gtolte-system-scripts.tar.gz` | Latest helper/USB/WebDrop/firmware scripts (applied automatically by OTA) |
-| `gtolte-kernel-7.2.8.tar.gz` | Standalone Linux 7.2.8 kernel + DTBs + modules (`F_HID=y`, `F_UVC=m`, `BT_BREDR`, cameras) |
+| **`Cheip-OS-SM-T295-Full-PC-1Click-Latest.zip`** | **Easiest PC Install (Windows & Linux)** — includes pre-extracted `.simg` images, Odin `lk2nd-gtolte-vbmeta-odin.tar`, and **`1-Click-Install-Windows.bat`** (auto-downloads `fastboot`) & `1-Click-Install-Linux.sh` |
+| **`Cheip-OS-SM-T295-TWRP-Flashable-Latest.zip`** | **1-File TWRP Flash (No PC Needed)** — flash straight from MicroSD / USB-OTG / `adb sideload`; auto-flashes `cache` + `userdata` + `lk2nd` and **auto-detects `ILI9881C` vs `JD9367` panel**! |
+| `cheip-gtolte-cache.simg.xz` / `cheip-gtolte-userdata.simg.xz` | Standalone refreshed sparse images for manual `fastboot flash` |
+| `cheip-shell-aarch64-skia` & `gtolte-system-scripts.tar.gz` | Used automatically by **1-Tap Wi-Fi OTA** (`Settings → System → Updates`) |
+| `gtolte-kernel-7.2.8.tar.gz` | Standalone Linux 7.2.8 kernel + all 4 DTBs + modules |
+
+---
+
+## Hardware Variants Note (SM-T295) / Lưu ý 2 lô phần cứng
+
+Samsung shipped `SM-T295` units with **2 display panel revisions** and **2 rear camera revisions**:
+- **Display LCD (`ILI9881C` vs `JD9367`)**: `ILI9881C` (`ili9881c-ld`) is the most common and is enabled by default. Units with `JD9367` (`jd9367-txd`) get a black screen if booted with the `ILI9881C` DTB:
+  - **TWRP ZIP**: Automatically detects your panel from `/proc/cmdline` and selects the right DTB!
+  - **PC 1-Click**: Displays `fastboot getvar lk2nd:panel` — if it prints `jd9367`, simply pick **`Cheip OS (JD9367 Panel)`** in the `lk2nd` boot menu (or run `doas cp /boot/dtbs/qcom/sdm429-samsung-gtolte-jd9367.dtb /boot/sdm429-samsung-gtolte.dtb`).
+- **Rear Camera (`HI-846` vs `GC8034`)**: `HI-846` is enabled by default. If your unit has `GC8034`, switch with:
+  `doas cp /boot/dtbs/qcom/sdm429-samsung-gtolte-ili9881c-gc8034.dtb /boot/sdm429-samsung-gtolte.dtb && doas reboot`
 
 ---
 
 ## Installation Guide (SM-T295)
 
-> **Warning**: Unlocking the bootloader and flashing `cache` + `userdata` **erases all data on the tablet**. Proceed at your own risk and back up important data & IMEI/EFS partitions first!
+> **Warning**: Unlocking the bootloader and flashing `cache` + `userdata` wipes internal storage. Back up your data and `efs` / `modemst1` / `modemst2` (IMEI) before starting!
 
-### 1. Prerequisites
-- **Samsung Galaxy Tab A 8.0 (2019) LTE (`SM-T295`)** (Binary 6 bootloader supported).
-- USB data cable + Windows/Linux PC with **Odin3** (or Heimdall) and **Android Platform-Tools (`fastboot`)**.
-- Download the latest files from **[`gtolte-dev` Release](https://github.com/vinhquach-tofu/cheip-os/releases/tag/gtolte-dev)**.
+### Option A: 1-Click PC Install (Easiest for Everyone)
+1. Download **[`Cheip-OS-SM-T295-Full-PC-1Click-Latest.zip`](https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/tag/gtolte-dev)** and unzip it.
+2. *(First time from Android only)* Unlock Bootloader (OEM Unlock → Download Mode `Vol+ + Vol−` → hold `Vol+`), then flash `odin\lk2nd-gtolte-vbmeta-odin.tar` in Odin3 (**AP** slot).
+3. Boot into **`lk2nd` Fastboot** (hold **Power + Vol−**) and connect USB.
+4. Double-click **`1-Click-Install-Windows.bat`** (or run `./1-Click-Install-Linux.sh` on Linux/macOS), press `Y`, and wait ~1–2 minutes!
 
-### 2. Unlock Bootloader & Back Up IMEI/EFS (Recommended)
-1. In Samsung Android, enable **Developer Options -> OEM Unlocking**.
-2. Power off the tablet, hold **Vol+ + Vol−** and plug in USB to enter **Download Mode**, then long-press **Vol+** to unlock the bootloader (this wipes Android).
-3. *(Strongly recommended)* Back up your `efs`, `modemst1`, and `modemst2` partitions (via TWRP or `dd`) and store them safely on your PC before replacing the OS.
+### Option B: 1-File TWRP Flashable ZIP (No PC Required)
+1. Download **`Cheip-OS-SM-T295-TWRP-Flashable-Latest.zip`** onto a **MicroSD card or USB-OTG** *(do NOT put it on internal `/sdcard`, because flashing `userdata` wipes internal storage!)* — or use `adb sideload`.
+2. In TWRP: **Install → select ZIP → Swipe to Flash → Reboot System**.
+   *(Hold **Power + Vol+** anytime to return to TWRP; TWRP stays intact on `recovery`!)*
 
-### 3. Flash Disabled `vbmeta` + Binary 6 Patched `lk2nd`
-1. Enter Samsung **Download Mode** (**Vol+ + Vol−** while plugging USB).
-2. Flash the SM-T295 Binary 6 patched `lk2nd` (`lk2nd-gtolte-vbmeta-odin.tar` or disabled `vbmeta` + `lk2nd-gtolte-odin.tar` in **AP/BOOT**) using **Odin3**.
-3. Reboot holding **Power + Vol−** to enter **`lk2nd` fastboot mode**.
-4. Check which display panel your tablet has:
-   ```sh
-   fastboot getvar lk2nd:panel
-   ```
-   You will see either `ili9881c-ld` or `jd9367-txd`.
-
-### 4. (Optional) Safe RAM Test Boot First
-Test Linux 7.2.8 without modifying `cache` or `userdata`:
-```sh
-fastboot boot cheip-gtolte-temp-debug-ili9881c.img
-# or for JD9367 panel:
-# fastboot boot cheip-gtolte-temp-debug-jd9367.img
-```
-Wait ~15 seconds and verify display + USB network (`172.16.42.1`).
-
-### 5. Permanent Flash to eMMC (`cache` + `userdata`)
-1. Decompress the downloaded `.xz` images (using 7-Zip on Windows or `xz -dk` on Linux):
-   ```sh
-   xz -dk cheip-gtolte-cache.simg.xz cheip-gtolte-userdata.simg.xz
-   ```
-2. In `lk2nd` fastboot mode, flash both partitions and reboot:
-   ```sh
-   fastboot flash cache cheip-gtolte-cache.simg
-   fastboot flash userdata cheip-gtolte-userdata.simg
-   fastboot reboot
-   ```
-   - `extlinux.conf` in `cache` includes boot entries for **both** `ili9881c` (default) and `jd9367` panels (use Volume keys in `lk2nd` menu if you have `jd9367`, or set `DEFAULT cheip-jd9367` in `/boot/extlinux/extlinux.conf`).
-
-### 6. First Boot, USB SSH & Windows Driver Tip
-- **Default Lock PIN / SSH password**: `147147` (user `cheip`, host IP over USB: `172.16.42.1`).
-- **Windows USB NCM Driver Tip**: If Windows shows an unknown "USB Ethernet/RNDIS" or "CDC NCM" device in Device Manager -> right-click -> **Update driver -> Browse my computer -> Let me pick -> Network adapters -> Microsoft -> UsbNcm Host Device**. Then connect with:
-  ```sh
-  ssh cheip@172.16.42.1
-  ```
-- **Switch to 60 FPS Skia Binary (if flashing base image)**: Once connected to Wi-Fi, open **Settings -> System -> Updates -> Check** to pull the latest Skia 60 FPS shell & scripts in 1 tap — or copy `cheip-shell-aarch64-skia` over SSH!
-
-### 7. Updating Over Wi-Fi (1-Tap OTA)
-No cables needed for future updates:
-1. Connect to Wi-Fi.
-2. Open **Settings -> System -> Updates** and tap **Check for updates**.
-3. Tap **Install** — the tablet verifies SHA-256 against `vinhquach-tofu/cheip-os` (`gtolte-dev`), updates the Skia 60 FPS shell and system scripts automatically, and restarts cleanly!
-
-To also update the Linux 7.2.8 kernel tarball (`gtolte-kernel-7.2.8.tar.gz`) over SSH:
-```sh
-scp gtolte-kernel-7.2.8.tar.gz cheip@172.16.42.1:/tmp/
-ssh cheip@172.16.42.1 "doas tar -xzf /tmp/gtolte-kernel-7.2.8.tar.gz -C / && doas sync && doas reboot"
-```
+### First Boot & 1-Tap Wi-Fi Updates
+- **Default Lock PIN & SSH password**: **`147147`** (`ssh cheip@172.16.42.1`).
+- **Windows USB NCM Driver**: In Device Manager, assign **Network adapters → Microsoft → UsbNcm Host Device** to the unknown USB Ethernet adapter.
+- **Switch to Vietnamese**: `Settings → System → Languages → Tiếng Việt` (auto-enables Vietnamese Telex keyboard!).
+- **Future Updates (1-Tap OTA)**: Connect to Wi-Fi → **Settings → System → System update → Check → Install** — verifies SHA-256 against `vinhquach-tofu/cheip-os-sm-t295` (`gtolte-dev`) and restarts automatically!
 
 ---
 
-## Build from Source & CI
+## Automated GitHub Actions CI
 
-GitHub Actions workflows in `.github/workflows/`:
-- **`Build Cheip Shell (aarch64 Skia + Double-Tap)`** — builds Cortex-A53 Skia GLES binary + `gtolte-system-scripts.tar.gz` and publishes to `gtolte-dev`.
-- **`Build Linux 7.2.8 Kernel (SM-T295 gtolte)`** — compiles mainline Linux 7.2.8 + SM-T295 DTBs (`ili9881c`, `jd9367`, `gc8034`) + modules and publishes `gtolte-kernel-7.2.8.tar.gz` to `gtolte-dev`.
-- **`Build Cheip OS for Samsung SM-T295 (gtolte)`** — builds full flashable `cache` + `userdata` sparse images and publishes to `gtolte-dev`.
-
-Local development & unit tests:
-```sh
-cd shell
-cargo test --no-default-features --features screens --lib
-cargo run --release --no-default-features --features screens --bin cheip-screens -- ../screens
-```
+- `build-shell-gtolte.yml`: Cross-compiles `cheip-shell` (`aarch64-unknown-linux-musl`, Skia OpenGL, Cortex-A53 tuned) + packs `gtolte-system-scripts.tar.gz` (including camera SoftISP YAML calibration) → publishes to `gtolte-dev`.
+- `build-kernel-gtolte.yml`: Compiles mainline Linux 7.2.8 kernel, all 4 SM-T295 DTBs, and kernel modules → publishes `gtolte-kernel-7.2.8.tar.gz` to `gtolte-dev`.
+- `package-full-rom-gtolte.yml`: Runs automatically after every Shell or Kernel build — injects the latest binaries into `cache`/`userdata`/`boot` and publishes fresh self-contained **`Cheip-OS-SM-T295-TWRP-Flashable-Latest.zip`** & **`Cheip-OS-SM-T295-Full-PC-1Click-Latest.zip`** to `gtolte-dev`.
 
 ---
 
-## Upstream Attribution & Credits
+## Credits
 
-- **Upstream OS & Shell**: [**cheipstudio-cmyk/cheip-os**](https://github.com/cheipstudio-cmyk/cheip-os) by [Cheip Studio](https://cheipstudio.org) — please support the original author if you enjoy Cheip OS!
-- **Mainline Linux 7.2.8 SDM429/MSM89x7 tree**: `yarons/linux_msm89x7` (`gtowifi/android-7.2.8-r21`)
-- **SM-T290/T295 panel, venus, ramoops, ALSA UCM2 & firmware bring-up**: adapted from `Kerem4838/debian-on-gtowifi`
-- **Secondary bootloader**: `msm8916-mainline/lk2nd`
-- **Base & UI**: [postmarketOS](https://postmarketos.org), [Slint](https://slint.dev), [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)
-
-## License
-
-[GPL-3.0-or-later](LICENSE). Experimental community port; not affiliated with Samsung Electronics or Qualcomm. Use at your own risk.
+- Upstream Cheip OS: [cheipstudio-cmyk/cheip-os](https://github.com/cheipstudio-cmyk/cheip-os)
+- Mainline SDM429 / Linux 7.2.8 kernel: `yarons/linux_msm89x7`
+- Panel, audio UCM2 & firmware references: `Kerem4838/debian-on-gtowifi`
+- Secondary bootloader: `msm8916-mainline/lk2nd`

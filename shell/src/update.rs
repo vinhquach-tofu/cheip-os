@@ -6,9 +6,9 @@ use serde::Deserialize;
 use std::fs;
 
 pub const DEFAULT_MANIFEST: &str = "https://cheipstudio-cmyk.github.io/cheip-os/ota/stable/manifest.json";
-pub const GTOLTE_RELEASE_API: &str = "https://api.github.com/repos/vinhquach-tofu/cheip-os/releases/tags/gtolte-dev";
-pub const GTOLTE_SHA_URL: &str = "https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev/cheip-shell-aarch64-skia.sha256";
-pub const GTOLTE_CHANGELOG_URL: &str = "https://github.com/vinhquach-tofu/cheip-os/releases/download/gtolte-dev/gtolte-changelog.txt";
+pub const GTOLTE_RELEASE_API: &str = "https://api.github.com/repos/vinhquach-tofu/cheip-os-sm-t295/releases/tags/gtolte-dev";
+pub const GTOLTE_SHA_URL: &str = "https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/download/gtolte-dev/cheip-shell-aarch64-skia.sha256";
+pub const GTOLTE_CHANGELOG_URL: &str = "https://github.com/vinhquach-tofu/cheip-os-sm-t295/releases/download/gtolte-dev/gtolte-changelog.txt";
 
 #[derive(Debug, Clone)]
 pub struct GtolteUpdate {
