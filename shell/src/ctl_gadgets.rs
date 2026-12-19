@@ -26,6 +26,8 @@ pub fn hid_macro_code(id: &str) -> Option<(u8, u8)> {
         "prev" => (CTRL, 0x50),
         "play" => (0, 0x2c),
         "next" => (CTRL, 0x4f),
+        "volup" => (0, 0x80),
+        "voldown" => (0, 0x81),
         "mute" => (CTRL | SHIFT, 0x10),
         "alttab" => (ALT, 0x2b),
         "taskmgr" => (CTRL | SHIFT, 0x29),
@@ -767,15 +769,27 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     // PC Media Remote: writes command for PC companion + sends HID key if active
     g.on_pc_media(|cmd| {
         let cmd_s = cmd.to_string();
+        let label = match cmd_s.as_str() {
+            "prev" => "Previous track",
+            "play" => "Play / Pause",
+            "next" => "Next track",
+            "volup" => "Volume Up",
+            "voldown" => "Volume Down",
+            _ => "Media key",
+        };
         crate::bg(move || {
+            let _ = std::fs::create_dir_all("/run/cheip");
             let payload = serde_json::json!({
                 "cmd": cmd_s,
                 "ts": chrono::Utc::now().timestamp(),
             })
             .to_string();
             let _ = std::fs::write(PC_CMD_PATH, payload);
-            if let Some((m, k)) = hid_macro_code(&cmd_s) {
-                let _ = write_hid_kbd(m, k);
+            let sent_hid = hid_macro_code(&cmd_s).is_some_and(|(m, k)| write_hid_kbd(m, k));
+            if sent_hid {
+                toast_any(&format!("Sent to PC: {label}"));
+            } else {
+                toast_any(&format!("{label} queued (enable USB HID or PC Companion)"));
             }
         });
     });

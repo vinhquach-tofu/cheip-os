@@ -12,17 +12,25 @@ import { Icon, Icons, StatusBar, PillButton, Switch, Segmented, Field, NavBar, A
 component MacroKey inherits Rectangle {
     in property <string> label;
     in property <string> sub;
+    in property <string> icon: "";
     in property <bool> accent: false;
     callback tap();
     border-radius: ta.pressed ? 12px : 18px;
     background: ta.pressed ? Theme.primary : (root.accent ? Theme.secondary-container : Theme.container-high);
-    animate border-radius { duration: 200ms; easing: Theme.ease; }
+    animate border-radius { duration: Theme.no-anim ? 0ms : 200ms; easing: Theme.ease; }
     VerticalLayout {
         alignment: center; spacing: 2px; padding: 6px;
-        Text {
+        if root.icon != "": HorizontalLayout {
+            alignment: center;
+            Icon {
+                d: root.icon; size: 20px;
+                tint: ta.pressed ? Theme.on-primary : (root.accent ? Theme.on-secondary-container : Theme.on-surface);
+            }
+        }
+        if root.label != "": Text {
             text: root.label;
             color: ta.pressed ? Theme.on-primary : (root.accent ? Theme.on-secondary-container : Theme.on-surface);
-            font-family: Theme.body; font-size: 14px; font-weight: 700; horizontal-alignment: center; overflow: elide;
+            font-family: Theme.body; font-size: root.icon != "" ? 11px : 14px; font-weight: 700; horizontal-alignment: center; overflow: elide;
         }
         if root.sub != "": Text {
             text: root.sub;
@@ -128,7 +136,7 @@ export component GadgetsApp inherits Rectangle {
                 if GadgetsG.hid-sub == 1: VerticalLayout {
                     spacing: 8px;
                     for row in [
-                        [{ id: "kp_7", l: "7", a: false }, { id: "kp_8", l: "8", a: false }, { id: "kp_9", l: "9", a: false }, { id: "kp_bs", l: "⌫", a: true }],
+                        [{ id: "kp_7", l: "7", a: false }, { id: "kp_8", l: "8", a: false }, { id: "kp_9", l: "9", a: false }, { id: "kp_bs", l: "Del", a: true }],
                         [{ id: "kp_4", l: "4", a: false }, { id: "kp_5", l: "5", a: false }, { id: "kp_6", l: "6", a: false }, { id: "kp_div", l: "/", a: true }],
                         [{ id: "kp_1", l: "1", a: false }, { id: "kp_2", l: "2", a: false }, { id: "kp_3", l: "3", a: false }, { id: "kp_mul", l: "*", a: true }],
                         [{ id: "kp_0", l: "0", a: false }, { id: "kp_dot", l: ".", a: false }, { id: "kp_minus", l: "-", a: true }, { id: "kp_enter", l: "Enter", a: true }],
@@ -259,16 +267,16 @@ export component GadgetsApp inherits Rectangle {
                 }
 
                 GCard {
-                    height: 122px;
+                    height: 128px;
                     VerticalLayout {
                         padding: 16px; spacing: 10px;
                         Text { text: @tr("PC Media Remote · ") + GadgetsG.pc-track; color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600; overflow: elide; }
                         HorizontalLayout {
-                            spacing: 8px; height: 50px;
-                            MacroKey { label: "⏮"; sub: ""; tap => { GadgetsG.pc-media("prev"); } }
-                            MacroKey { label: "⏯"; sub: ""; accent: true; tap => { GadgetsG.pc-media("play"); } }
-                            MacroKey { label: "⏭"; sub: ""; tap => { GadgetsG.pc-media("next"); } }
-                            MacroKey { label: "Vol −"; sub: ""; tap => { GadgetsG.pc-media("voldown"); } }
+                            spacing: 8px; height: 54px;
+                            MacroKey { icon: Icons.prev-f; label: @tr("Prev"); sub: ""; tap => { GadgetsG.pc-media("prev"); } }
+                            MacroKey { icon: Icons.play-f; label: @tr("Play"); sub: ""; accent: true; tap => { GadgetsG.pc-media("play"); } }
+                            MacroKey { icon: Icons.next-f; label: @tr("Next"); sub: ""; tap => { GadgetsG.pc-media("next"); } }
+                            MacroKey { label: "Vol -"; sub: ""; tap => { GadgetsG.pc-media("voldown"); } }
                             MacroKey { label: "Vol +"; sub: ""; tap => { GadgetsG.pc-media("volup"); } }
                         }
                     }

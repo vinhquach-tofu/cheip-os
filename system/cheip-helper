@@ -1106,26 +1106,30 @@ CONF
 					python3 - "$CMD" <<'PY'
 import os, select, sys, time
 cmd = sys.argv[1].strip() + "\r\n"
-fd = os.open("/dev/wwan0at0", os.O_RDWR | os.O_NONBLOCK)
-try:
-    # drain stale bytes
-    while select.select([fd], [], [], 0.05)[0]:
-        if not os.read(fd, 1024): break
-    os.write(fd, cmd.encode("ascii"))
-    buf = b""
-    end = time.time() + 2.5
-    while time.time() < end:
-        r, _, _ = select.select([fd], [], [], 0.2)
-        if r:
-            chunk = os.read(fd, 4096)
-            if not chunk: break
-            buf += chunk
-            if b"\nOK\r" in buf or b"\nERROR\r" in buf or buf.strip().endswith((b"OK", b"ERROR")):
-                break
-    out = buf.decode("utf-8", "replace").replace("\r", "").strip()
-    print(out if out else "(no reply)")
-finally:
-    os.close(fd)
+out = ""
+for attempt in range(2):
+    fd = os.open("/dev/wwan0at0", os.O_RDWR | os.O_NONBLOCK)
+    try:
+        while select.select([fd], [], [], 0.05)[0]:
+            if not os.read(fd, 1024): break
+        os.write(fd, cmd.encode("ascii"))
+        buf = b""
+        end = time.time() + 2.0
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if r:
+                chunk = os.read(fd, 4096)
+                if not chunk: break
+                buf += chunk
+                if b"\nOK\r" in buf or b"\nERROR\r" in buf or buf.strip().endswith((b"OK", b"ERROR")):
+                    break
+        out = buf.decode("utf-8", "replace").replace("\r", "").strip()
+        if out:
+            break
+    finally:
+        os.close(fd)
+    time.sleep(0.15)
+print(out if out else "(no reply)")
 PY
 				elif command -v mmcli >/dev/null 2>&1; then
 					timeout 8 mmcli -m any --command="$CMD" 2>&1 || true
@@ -1641,6 +1645,9 @@ PY
 				if [ -w "$p/charging_enabled" ]; then
 					echo "$1" > "$p/charging_enabled" 2>/dev/null || true
 				fi
+				if [ -w "$p/charge_behaviour" ]; then
+					[ "$1" = 1 ] && echo auto > "$p/charge_behaviour" 2>/dev/null || echo inhibit-charge > "$p/charge_behaviour" 2>/dev/null || true
+				fi
 				if [ -w "$p/battery_charging_enabled" ]; then
 					echo "$1" > "$p/battery_charging_enabled" 2>/dev/null || true
 				fi
@@ -1938,7 +1945,7 @@ EOF
 					done
 					wait
 				fi
-				ip neigh show dev "$IF" 2>/dev/null | awk '$4=="lladdr" && $6!="FAILED" {print $1 "|" $5 "|" $6}' | head -n 64
+				ip neigh show dev "$IF" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="lladdr" && $(i+2)!="FAILED") {print $1 "|" $(i+1) "|" $(i+2); break}}' | head -n 64
 				;;
 			wifi-pass)
 				CON=$(nmcli -t -f TYPE,NAME con show --active 2>/dev/null | awk -F: '$1=="802-11-wireless"{sub(/^802-11-wireless:/,""); print; exit}')
