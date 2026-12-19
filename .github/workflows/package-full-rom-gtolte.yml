@@ -116,51 +116,82 @@ jobs:
           rm -f work/userdata.simg
 
           mkdir -p work/mnt_boot work/mnt_root
-          LOOP=""
+          LOOP_P1=""
+          LOOP_P2=""
           cleanup() {
             sudo umount -lf work/mnt_boot 2>/dev/null || true
             sudo umount -lf work/mnt_root 2>/dev/null || true
-            [ -n "$LOOP" ] && sudo losetup -d "$LOOP" 2>/dev/null || true
+            [ -n "$LOOP_P1" ] && sudo losetup -d "$LOOP_P1" 2>/dev/null || true
+            [ -n "$LOOP_P2" ] && sudo losetup -d "$LOOP_P2" 2>/dev/null || true
           }
           trap cleanup EXIT
 
-          LOOP=$(sudo losetup -Pf --show work/userdata.raw)
-          sleep 1
+          # Repair backup GPT header to match trimmed image file size before parsing
+          sgdisk -e work/userdata.raw >/dev/null 2>&1 || true
 
-          if [ -b "${LOOP}p2" ]; then
-            echo "Detected GPT subpartitioned userdata (${LOOP}p1 boot, ${LOOP}p2 rootfs)"
-            sudo mount "${LOOP}p2" work/mnt_root
+          read_parts() {
+            python3 - work/userdata.raw << 'PY'
+          import json, subprocess, sys
+          p = subprocess.run(['sfdisk', '-J', sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+          if p.returncode != 0 or not p.stdout.strip():
+              print('SINGLE')
+              sys.exit(0)
+          d = json.loads(p.stdout).get('partitiontable', {})
+          sec = int(d.get('sectorsize', 512))
+          parts = d.get('partitions', [])
+          if len(parts) >= 2:
+              p1, p2 = parts[0], parts[1]
+              print(f"GPT {p1['start']*sec} {p1['size']*sec} {p2['start']*sec} {p2['size']*sec}")
+          else:
+              print('SINGLE')
+          PY
+          }
+
+          PART_INFO="$(read_parts)"
+          echo "userdata layout: $PART_INFO"
+
+          if echo "$PART_INFO" | grep -q '^GPT '; then
+            read -r _ P1_OFF P1_SZ P2_OFF P2_SZ << EOF
+          $PART_INFO
+          EOF
+            LOOP_P2=$(sudo losetup -f --show -o "$P2_OFF" --sizelimit "$P2_SZ" work/userdata.raw)
+            sudo mount "$LOOP_P2" work/mnt_root
             FREE_KB=$(df -Pk work/mnt_root | awk 'NR==2 {print $4}')
             echo "userdata p2 free space before patch: ${FREE_KB} KiB"
             if [ "$FREE_KB" -lt 180000 ]; then
               echo "Expanding userdata.raw by +256 MiB to keep plenty of headroom..."
               sudo umount work/mnt_root
-              sudo losetup -d "$LOOP"
-              LOOP=""
+              sudo losetup -d "$LOOP_P2"
+              LOOP_P2=""
               truncate -s +256M work/userdata.raw
               sgdisk -e work/userdata.raw >/dev/null
               parted -s work/userdata.raw resizepart 2 100%
-              LOOP=$(sudo losetup -Pf --show work/userdata.raw)
-              sleep 1
-              rc=0; sudo e2fsck -fy "${LOOP}p2" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
-              sudo resize2fs "${LOOP}p2"
-              sudo mount "${LOOP}p2" work/mnt_root
+              PART_INFO="$(read_parts)"
+              read -r _ P1_OFF P1_SZ P2_OFF P2_SZ << EOF
+          $PART_INFO
+          EOF
+              LOOP_P2=$(sudo losetup -f --show -o "$P2_OFF" --sizelimit "$P2_SZ" work/userdata.raw)
+              rc=0; sudo e2fsck -fy "$LOOP_P2" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
+              sudo resize2fs "$LOOP_P2"
+              sudo mount "$LOOP_P2" work/mnt_root
             fi
-            sudo mount "${LOOP}p1" work/mnt_boot
+            LOOP_P1=$(sudo losetup -f --show -o "$P1_OFF" --sizelimit "$P1_SZ" work/userdata.raw)
+            sudo mount "$LOOP_P1" work/mnt_boot
             MNT_BOOT="work/mnt_boot"
           else
-            echo "Detected single-partition ext4 userdata (${LOOP})"
-            sudo mount "$LOOP" work/mnt_root
+            echo "Detected single-partition ext4 userdata"
+            LOOP_P2=$(sudo losetup -f --show work/userdata.raw)
+            sudo mount "$LOOP_P2" work/mnt_root
             FREE_KB=$(df -Pk work/mnt_root | awk 'NR==2 {print $4}')
             if [ "$FREE_KB" -lt 180000 ]; then
               sudo umount work/mnt_root
-              sudo losetup -d "$LOOP"
-              LOOP=""
+              sudo losetup -d "$LOOP_P2"
+              LOOP_P2=""
               truncate -s +256M work/userdata.raw
-              LOOP=$(sudo losetup -Pf --show work/userdata.raw)
-              rc=0; sudo e2fsck -fy "$LOOP" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
-              sudo resize2fs "$LOOP"
-              sudo mount "$LOOP" work/mnt_root
+              LOOP_P2=$(sudo losetup -f --show work/userdata.raw)
+              rc=0; sudo e2fsck -fy "$LOOP_P2" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
+              sudo resize2fs "$LOOP_P2"
+              sudo mount "$LOOP_P2" work/mnt_root
             fi
             MNT_BOOT="work/mnt_root/boot"
             sudo mkdir -p "$MNT_BOOT"
@@ -204,19 +235,19 @@ jobs:
           sudo rm -f "$MNT_BOOT/.zero"
           sync
 
-          if [ "$MNT_BOOT" = "work/mnt_boot" ]; then
+          if [ -n "$LOOP_P1" ]; then
             sudo umount work/mnt_boot
           fi
           sudo umount work/mnt_root
 
-          if [ -b "${LOOP}p2" ]; then
-            rc=0; sudo e2fsck -fy "${LOOP}p1" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
-            rc=0; sudo e2fsck -fy "${LOOP}p2" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
-          else
-            rc=0; sudo e2fsck -fy "$LOOP" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
+          if [ -n "$LOOP_P1" ]; then
+            rc=0; sudo e2fsck -fy "$LOOP_P1" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
+            sudo losetup -d "$LOOP_P1"
+            LOOP_P1=""
           fi
-          sudo losetup -d "$LOOP"
-          LOOP=""
+          rc=0; sudo e2fsck -fy "$LOOP_P2" || rc=$?; [ "$rc" -le 2 ] || exit "$rc"
+          sudo losetup -d "$LOOP_P2"
+          LOOP_P2=""
           trap - EXIT
 
           img2simg work/userdata.raw work/out/cheip-gtolte-userdata.simg
