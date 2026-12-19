@@ -84,9 +84,18 @@ pub fn status() -> Status {
 
 pub fn status_from(kv: &HashMap<String, String>) -> Status {
     let get = |k: &str| kv.get(k).cloned().filter(|v| v != "--").unwrap_or_default();
+    let raw_op = get("modem.3gpp.operator-name");
+    let operator = {
+        let parts: Vec<&str> = raw_op.split_whitespace().collect();
+        if parts.len() == 2 && parts[0].eq_ignore_ascii_case(parts[1]) {
+            parts[0].to_string()
+        } else {
+            raw_op
+        }
+    };
     Status {
         present: true,
-        operator: get("modem.3gpp.operator-name"),
+        operator,
         signal: get("modem.generic.signal-quality.value").parse().unwrap_or(0),
         state: get("modem.generic.state"),
         tech: get("modem.generic.access-technologies.value[1]"),

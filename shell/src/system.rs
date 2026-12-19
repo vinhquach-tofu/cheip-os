@@ -1074,10 +1074,15 @@ pub fn bt_connected() -> bool {
 }
 
 pub fn has_cell() -> bool {
-    class_dirs("net").iter().any(|d| {
+    if class_dirs("net").iter().any(|d| {
         let n = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         n.starts_with("rmnet") || n.starts_with("wwan")
-    })
+    }) {
+        return true;
+    }
+    // Qualcomm SDM429/MSM89x7 modems expose AT/QMI control ports under /sys/class/wwan/
+    // even before a packet data netdev (rmnet/wwan0) comes up.
+    !class_dirs("wwan").is_empty()
 }
 
 /// One line with what the phone is really doing: cores, clock, load, power and network devices
